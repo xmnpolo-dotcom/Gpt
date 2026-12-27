@@ -60,6 +60,11 @@ var car_paints: Array[Color] = [
     Color(0.86, 0.82, 0.15), Color(0.12, 0.12, 0.14),
     Color(0.82, 0.83, 0.83), Color(0.05, 0.48, 0.28)
 ]
+var vehicle_catalog: Array = []
+var current_vehicle: Dictionary = {}
+var current_vehicle_index := 0
+var current_gear := 1
+var shift_cooldown := 0.0
 var graphics_ultra := true
 var sun_light: DirectionalLight3D
 var geo_ortho_patches: Array = []
@@ -76,6 +81,7 @@ func _ready() -> void:
     get_viewport().msaa_3d = Viewport.MSAA_4X
     get_viewport().screen_space_aa = Viewport.SCREEN_SPACE_AA_FXAA
     _create_loading_screen()
+    _load_vehicle_catalog()
     await get_tree().process_frame
     _set_loading_progress(4.0, "Leyendo cartografía de Cantabria...")
     _load_geo_map()
@@ -1303,6 +1309,171 @@ func _make_car_lens(parent: Node3D, at: Vector3, color: Color, size: Vector3, lu
     lens.position = at
     parent.add_child(lens)
 
+func _load_vehicle_catalog() -> void:
+    vehicle_catalog.clear()
+    var catalog_path := "res://vehicles/catalog.json"
+    if FileAccess.file_exists(catalog_path):
+        var parsed = JSON.parse_string(FileAccess.get_file_as_string(catalog_path))
+        if typeof(parsed) == TYPE_ARRAY:
+            for entry in parsed:
+                if typeof(entry) == TYPE_DICTIONARY and bool(entry.get("free", false)):
+                    vehicle_catalog.append(entry)
+    if vehicle_catalog.is_empty():
+        vehicle_catalog.append({
+            "id": "fallback_sedan",
+            "name": "Berlina básica",
+            "category": "Berlina · respaldo",
+            "description": "Vehículo de emergencia del proyecto.",
+            "model": "res://vehicles/realistic-modern-car.glb",
+            "model_scale": 2.2,
+            "horsepower": 150,
+            "torque_nm": 240,
+            "mass_kg": 1400,
+            "max_speed_kmh": 215,
+            "accel_0_100_s": 8.5,
+            "drive": "FWD",
+            "wheelbase_m": 2.65,
+            "grip": 0.92,
+            "brake_g": 0.88,
+            "cd": 0.31,
+            "frontal_area_m2": 2.12,
+            "wheel_radius_m": 0.32,
+            "final_drive": 4.0,
+            "rpm_redline": 6500,
+            "rpm_peak_torque": 3800,
+            "driven_axle_fraction": 0.62,
+            "steer_low_speed_rad": 0.55,
+            "steer_high_speed_rad": 0.13,
+            "gear_ratios": [3.50, 2.10, 1.42, 1.03, 0.82, 0.68],
+            "free": true,
+            "unlock": "Disponible desde el inicio"
+        })
+    current_vehicle_index = 0
+    current_vehicle = vehicle_catalog[0]
+    current_gear = 1
+    shift_cooldown = 0.0
+
+func _load_current_vehicle_model() -> bool:
+    if car_visual == null:
+        return false
+    for old_child in car_visual.get_children():
+        car_visual.remove_child(old_child)
+        old_child.queue_free()
+    car_body = null
+    wheel_nodes.clear()
+
+    var requested_path := str(current_vehicle.get("model", "res://vehicles/realistic-modern-car.glb"))
+    var candidates: Array[String] = [requested_path, "res://vehicles/realistic-modern-car.glb"]
+    for model_path in candidates:
+        if not ResourceLoader.exists(model_path):
+            continue
+        var model_scene := load(model_path) as PackedScene
+        if model_scene == null:
+            continue
+        var model_root := model_scene.instantiate() as Node3D
+        if model_root == null:
+            continue
+        var scale_factor := float(current_vehicle.get("model_scale", 2.2))
+        model_root.scale = Vector3.ONE * scale_factor
+        model_root.position = Vector3(0.0, float(current_vehicle.get("model_vertical_offset", 0.68)), 0.0)
+        car_visual.add_child(model_root)
+        return true
+    return false
+
+func _set_active_vehicle(index: int) -> void:
+    if vehicle_catalog.is_empty():
+        return
+    current_vehicle_index = posmod(index, vehicle_catalog.size())
+    current_vehicle = vehicle_catalog[current_vehicle_index]
+    current_gear = 1
+    shift_cooldown = 0.0
+    speed = 0.0
+    lateral_speed = 0.0
+    steering = 0.0
+    yaw_rate = 0.0
+    if car_visual != null:
+        _load_current_vehicle_model()
+    if car != null:
+        car.position.y = _terrain_height(car.position.x, car.position.z) + 0.32
+    if speed_label != null:
+        speed_label.text = "0"
+    if rpm_label != null:
+        rpm_label.text = "RPM 0850"
+    if gear_label != null:
+        gear_label.text = "N"
+
+func _vehicle_max_speed_mps() -> float:
+    return maxf(25.0, float(current_vehicle.get("max_speed_kmh", 205.0))) / 3.6
+
+func _vehicle_reverse_speed_mps() -> float:
+    return maxf(8.0, float(current_vehicle.get("reverse_speed_kmh", 32.0))) / 3.6
+
+func _vehicle_current_rpm() -> float:
+    var ratios: Array = current_vehicle.get("gear_ratios", [3.5, 2.1, 1.4, 1.0, 0.82, 0.68])
+    if ratios.is_empty():
+        return 850.0
+    var gear_index := clampi(current_gear - 1, 0, ratios.size() - 1)
+    var wheel_radius := maxf(0.20, float(current_vehicle.get("wheel_radius_m", 0.32)))
+    var wheel_rpm := absf(speed) / (2.0 * PI * wheel_radius) * 60.0
+    var rpm := wheel_rpm * float(ratios[gear_index]) * float(current_vehicle.get("final_drive", 4.0))
+    if absf(speed) < 0.5:
+        return 850.0
+    return clampf(rpm, 850.0, float(current_vehicle.get("rpm_redline", 6500.0)) + 500.0)
+
+func _update_vehicle_transmission(throttle: bool, delta: float) -> void:
+    shift_cooldown = maxf(0.0, shift_cooldown - delta)
+    var ratios: Array = current_vehicle.get("gear_ratios", [3.5, 2.1, 1.4, 1.0, 0.82, 0.68])
+    if ratios.is_empty():
+        current_gear = 1
+        return
+    current_gear = clampi(current_gear, 1, ratios.size())
+    if not throttle or shift_cooldown > 0.0:
+        return
+    var rpm := _vehicle_current_rpm()
+    var redline := float(current_vehicle.get("rpm_redline", 6500.0))
+    if rpm >= redline * 0.91 and current_gear < ratios.size():
+        current_gear += 1
+        shift_cooldown = 0.28
+    elif rpm <= redline * 0.37 and current_gear > 1 and absf(speed) > 3.0:
+        current_gear -= 1
+        shift_cooldown = 0.22
+
+func _vehicle_drive_acceleration(speed_mps: float) -> float:
+    var mass := maxf(650.0, float(current_vehicle.get("mass_kg", 1400.0)))
+    var horsepower := maxf(40.0, float(current_vehicle.get("horsepower", 150.0)))
+    var target_time := maxf(2.0, float(current_vehicle.get("accel_0_100_s", 8.5)))
+    var target_acceleration := 27.7778 / target_time
+    var power_limit := horsepower * 735.5 * 0.90 / (mass * maxf(speed_mps, 3.0))
+
+    var ratios: Array = current_vehicle.get("gear_ratios", [3.5, 2.1, 1.4, 1.0, 0.82, 0.68])
+    var gear_index := clampi(current_gear - 1, 0, maxi(0, ratios.size() - 1))
+    var gear_ratio := float(ratios[gear_index]) if not ratios.is_empty() else 1.0
+    var torque := maxf(80.0, float(current_vehicle.get("torque_nm", 240.0)))
+    var final_drive := maxf(2.0, float(current_vehicle.get("final_drive", 4.0)))
+    var wheel_radius := maxf(0.20, float(current_vehicle.get("wheel_radius_m", 0.32)))
+    var rpm_redline := float(current_vehicle.get("rpm_redline", 6500.0))
+    var peak_rpm := float(current_vehicle.get("rpm_peak_torque", 3800.0))
+    var rpm_factor := clampf(1.0 - absf(_vehicle_current_rpm() - peak_rpm) / maxf(rpm_redline - peak_rpm, 1.0) * 0.38, 0.62, 1.0)
+    var torque_limited := torque * rpm_factor * gear_ratio * final_drive * 0.88 / (wheel_radius * mass)
+
+    var grip := maxf(0.55, float(current_vehicle.get("grip", 0.92)))
+    var driven_fraction := clampf(float(current_vehicle.get("driven_axle_fraction", 0.62)), 0.45, 1.0)
+    var traction_limit := grip * 9.81 * driven_fraction
+    var speed_ratio := clampf(speed_mps / _vehicle_max_speed_mps(), 0.0, 1.0)
+    var target_curve := target_acceleration * lerpf(1.0, 0.88, speed_ratio)
+    return maxf(0.1, minf(target_curve, power_limit, torque_limited, traction_limit))
+
+func _vehicle_road_drag_acceleration(speed_mps: float) -> float:
+    var mass := maxf(650.0, float(current_vehicle.get("mass_kg", 1400.0)))
+    var cd := maxf(0.20, float(current_vehicle.get("cd", 0.31)))
+    var frontal_area := maxf(1.4, float(current_vehicle.get("frontal_area_m2", 2.12)))
+    var aerodynamic := 0.5 * 1.225 * cd * frontal_area * speed_mps * speed_mps / mass
+    var rolling := 0.014 * 9.81
+    return aerodynamic + rolling
+
+func _vehicle_brake_deceleration() -> float:
+    return maxf(5.5, float(current_vehicle.get("brake_g", 0.88)) * 9.81)
+
 func _build_car() -> void:
     car = Node3D.new()
     if use_geo_map:
@@ -1319,20 +1490,11 @@ func _build_car() -> void:
     add_child(car)
     car_visual = Node3D.new()
     car.add_child(car_visual)
-    # Prefer the imported textured CC0 sedan. Keep the procedural body as a fallback.
-    var realistic_car_path := "res://vehicles/realistic-modern-car.glb"
-    if ResourceLoader.exists(realistic_car_path):
-        var imported_scene := load(realistic_car_path) as PackedScene
-        if imported_scene != null:
-            var imported_car := imported_scene.instantiate() as Node3D
-            if imported_car != null:
-                imported_car.scale = Vector3(2.2, 2.2, 2.2)
-                imported_car.position = Vector3(0.0, 0.68, 0.0)
-                car_visual.add_child(imported_car)
-                wheel_nodes.clear()
-                last_safe_position = car.position
-                last_safe_yaw = car.rotation.y
-                return
+    # Usa el modelo 3D del vehículo seleccionado; si falta, conserva el respaldo procedural.
+    if _load_current_vehicle_model():
+        last_safe_position = car.position
+        last_safe_yaw = car.rotation.y
+        return
     # Fallback procedural body if the external GLB is unavailable.
     var hull := SurfaceTool.new()
     hull.begin(Mesh.PRIMITIVE_TRIANGLES)
@@ -1699,7 +1861,7 @@ func _show_main_menu() -> void:
     game_paused = true
     menu_overlay.visible = true
     menu_title.text = "VITAVEHICLE · CANTABRIA"
-    menu_info.text = "Conduce por carreteras cartografiadas de Cantabria. Controles táctiles; el giro del móvil está desactivado hasta que lo actives."
+    menu_info.text = "Conduce por Cantabria. " + str(current_vehicle.get("name", "Vehículo")) + " · Todos los coches disponibles gratis. Controles táctiles y sensor opcional."
     _clear_menu_buttons()
     _add_menu_button("JUGAR", Callable(self, "_start_game"))
     _add_menu_button("GARAJE", Callable(self, "_show_garage"))
@@ -1765,11 +1927,40 @@ func _back_to_menu() -> void:
 
 func _show_garage() -> void:
     menu_overlay.visible = true
-    menu_title.text = "GARAJE"
-    menu_info.text = "Elige el color del coche. Los cambios se aplican al vehículo."
+    menu_title.text = "GARAJE · TODOS GRATIS"
+    _refresh_vehicle_garage()
+
+func _refresh_vehicle_garage() -> void:
+    if vehicle_catalog.is_empty():
+        menu_info.text = "No se ha encontrado el catálogo de vehículos."
+        _clear_menu_buttons()
+        _add_menu_button("VOLVER", Callable(self, "_show_main_menu"))
+        return
+    var vehicle_name := str(current_vehicle.get("name", "Vehículo"))
+    var category := str(current_vehicle.get("category", ""))
+    var drive := str(current_vehicle.get("drive", "FWD"))
+    menu_info.text = "%s\n%s · %s\n%d CV · %d Nm · %d kg\n0–100 km/h: %.1f s · Máxima: %d km/h\nGRATIS · Sin requisitos · Disponible desde el inicio" % [
+        vehicle_name,
+        category,
+        drive,
+        int(current_vehicle.get("horsepower", 150)),
+        int(current_vehicle.get("torque_nm", 240)),
+        int(current_vehicle.get("mass_kg", 1400)),
+        float(current_vehicle.get("accel_0_100_s", 8.5)),
+        int(current_vehicle.get("max_speed_kmh", 205))
+    ]
     _clear_menu_buttons()
-    _add_menu_button("CAMBIAR COLOR DEL COCHE", Callable(self, "_next_car_paint"))
-    _add_menu_button("VOLVER", Callable(self, "_show_main_menu"))
+    _add_menu_button("◀ VEHÍCULO ANTERIOR", Callable(self, "_previous_vehicle"))
+    _add_menu_button("SIGUIENTE VEHÍCULO ▶", Callable(self, "_next_vehicle"))
+    _add_menu_button("VOLVER AL MENÚ", Callable(self, "_show_main_menu"))
+
+func _next_vehicle() -> void:
+    _set_active_vehicle(current_vehicle_index + 1)
+    _refresh_vehicle_garage()
+
+func _previous_vehicle() -> void:
+    _set_active_vehicle(current_vehicle_index - 1)
+    _refresh_vehicle_garage()
 
 func _next_car_paint() -> void:
     car_paint_index = (car_paint_index + 1) % car_paints.size()
@@ -1916,35 +2107,41 @@ func _physics_process_geo(delta: float) -> void:
     steering = move_toward(steering, target_steer, delta * steering_response)
     var throttle := accelerate_pressed or Input.is_key_pressed(KEY_W) or Input.is_key_pressed(KEY_UP)
     var brake := brake_pressed or Input.is_key_pressed(KEY_S) or Input.is_key_pressed(KEY_DOWN)
-    # Tracción longitudinal, resistencia aerodinámica y frenada con marcha atrás.
+    # Potencia, par, peso, relaciones de cambio, tracción y aerodinámica propios del coche.
+    _update_vehicle_transmission(throttle, delta)
     if throttle:
         if speed < -0.4:
-            speed = move_toward(speed, 0.0, 13.0 * delta)
+            speed = move_toward(speed, 0.0, _vehicle_brake_deceleration() * 1.25 * delta)
         else:
-            var power_factor := 1.0 - 0.48 * clampf(speed / MAX_SPEED, 0.0, 1.0)
-            speed = minf(speed + 8.6 * power_factor * delta, MAX_SPEED)
+            speed = minf(speed + _vehicle_drive_acceleration(absf(speed)) * delta, _vehicle_max_speed_mps())
     else:
-        var air_drag := 0.08 + 0.0009 * speed * speed
-        speed = move_toward(speed, 0.0, air_drag * delta)
+        speed = move_toward(speed, 0.0, _vehicle_road_drag_acceleration(absf(speed)) * delta)
     if brake:
         if speed > 0.0:
-            speed = move_toward(speed, 0.0, 16.0 * delta)
+            speed = move_toward(speed, 0.0, _vehicle_brake_deceleration() * delta)
         else:
-            speed = maxf(speed - 5.5 * delta, -MAX_REVERSE_SPEED)
+            speed = maxf(speed - 4.5 * delta, -_vehicle_reverse_speed_mps())
     if handbrake_pressed:
-        speed = move_toward(speed, 0.0, 1.8 * delta)
-    # Dirección tipo Ackermann simplificada; a alta velocidad disminuye el ángulo máximo.
-    var speed_ratio := clampf(absf(speed) / MAX_SPEED, 0.0, 1.0)
-    var max_steer_angle := lerpf(0.54, 0.145, speed_ratio)
+        speed = move_toward(speed, 0.0, 1.6 * delta)
+    # Dirección y agarre dependen de la batalla, neumáticos y velocidad del vehículo.
+    var speed_ratio := clampf(absf(speed) / _vehicle_max_speed_mps(), 0.0, 1.0)
+    var max_steer_angle := lerpf(
+        float(current_vehicle.get("steer_low_speed_rad", 0.55)),
+        float(current_vehicle.get("steer_high_speed_rad", 0.13)),
+        speed_ratio
+    )
     var steering_angle := steering * max_steer_angle
-    yaw_rate = (speed / WHEELBASE) * tan(steering_angle)
+    yaw_rate = (speed / maxf(2.1, float(current_vehicle.get("wheelbase_m", 2.65)))) * tan(steering_angle)
     car.rotation.y += yaw_rate * delta
     var forward := Vector3(sin(car.rotation.y), 0.0, cos(car.rotation.y))
     var right := Vector3(cos(car.rotation.y), 0.0, -sin(car.rotation.y))
-    var lateral_grip := 7.5 if handbrake_pressed else 24.0
+    var tyre_grip := maxf(0.55, float(current_vehicle.get("grip", 0.92)))
+    var lateral_grip := tyre_grip * 9.81 * (0.28 if handbrake_pressed else 1.0)
     lateral_speed = move_toward(lateral_speed, 0.0, lateral_grip * delta)
     if handbrake_pressed and absf(speed) > 5.0:
-        lateral_speed += steering * absf(speed) * 0.19 * delta
+        lateral_speed += steering * absf(speed) * (0.16 + (1.18 - tyre_grip) * 0.05) * delta
+    elif throttle and str(current_vehicle.get("drive", "FWD")) == "RWD" and absf(speed) > 12.0:
+        lateral_speed += steering * absf(speed) * speed_ratio * 0.035 * delta
     var velocity := forward * speed + right * lateral_speed
     var next_position := car.position + velocity * delta
     next_position.y = _terrain_height(next_position.x, next_position.z) + 0.32
@@ -1979,19 +2176,18 @@ func _physics_process_geo(delta: float) -> void:
         status_label.text = current_place
     var speed_kmh := absf(speed) * 3.6
     speed_label.text = "%d" % int(speed_kmh)
-    var gear := 1 if speed_kmh < 35.0 else (2 if speed_kmh < 70.0 else (3 if speed_kmh < 110.0 else (4 if speed_kmh < 155.0 else (5 if speed_kmh < 205.0 else 6))))
-    var rpm := 850 + int(fmod(speed_kmh * 78.0 / float(gear), 6200.0))
+    var rpm := int(_vehicle_current_rpm())
     if throttle:
-        rpm = mini(6900, rpm + 500)
+        rpm = mini(int(current_vehicle.get("rpm_redline", 6500)) + 300, rpm + 120)
     if rpm_label != null:
         rpm_label.text = "RPM %04d" % rpm
     if gear_label != null:
-        gear_label.text = "R" if speed < -0.4 else ("N" if absf(speed) < 0.5 else str(gear))
+        gear_label.text = "R" if speed < -0.4 else ("N" if absf(speed) < 0.5 else str(current_gear))
     if speed_needle != null:
-        speed_needle.rotation = deg_to_rad(-135.0 + clampf(speed_kmh / 260.0, 0.0, 1.0) * 270.0)
+        speed_needle.rotation = deg_to_rad(-135.0 + clampf(speed_kmh / maxf(100.0, float(current_vehicle.get("max_speed_kmh", 205.0)), 0.0, 1.0) * 270.0)
     if car_visual != null:
         car_visual.rotation.z = lerpf(car_visual.rotation.z, -steering * 0.045 * speed_ratio, delta * 4.0)
-        car_visual.rotation.x = lerpf(car_visual.rotation.x, -clampf(speed / MAX_SPEED, -1.0, 1.0) * 0.018, delta * 2.5)
+        car_visual.rotation.x = lerpf(car_visual.rotation.x, -clampf(speed / _vehicle_max_speed_mps(), -1.0, 1.0) * 0.018, delta * 2.5)
     for i in range(wheel_nodes.size()):
         var wheel_node := wheel_nodes[i]
         wheel_node.rotation.y = steering_angle if i % 2 == 1 else 0.0
@@ -2044,7 +2240,7 @@ func _process(delta: float) -> void:
             minimap_marker.rotation = car.rotation.y
     if follow_camera != null and car != null:
         var yaw := car.rotation.y
-        var speed_factor := clampf(absf(speed) / MAX_SPEED, 0.0, 1.0)
+        var speed_factor := clampf(absf(speed) / _vehicle_max_speed_mps(), 0.0, 1.0) if use_geo_map else clampf(absf(speed) / MAX_SPEED, 0.0, 1.0)
         var camera_back := lerpf(9.5, 13.5, speed_factor)
         var camera_height := lerpf(4.9, 6.1, speed_factor)
         var desired := car.position + Vector3(-sin(yaw) * camera_back, camera_height, -cos(yaw) * camera_back)

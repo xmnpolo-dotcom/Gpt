@@ -64,6 +64,36 @@ jobs:
             -o cantabria3d/vehicles/realistic-modern-car.glb
           test "$(stat -c %s cantabria3d/vehicles/realistic-modern-car.glb)" -gt 1000000
 
+      - name: Download free CC0 car catalogue
+        run: |
+          mkdir -p cantabria3d/vehicles
+          download_vehicle() {
+            local slug="$1"
+            local filename="$2"
+            local target="cantabria3d/vehicles/$filename"
+            echo "Descargando modelo CC0: $slug"
+            curl --fail --location --retry 3 --connect-timeout 25 --max-time 180 \
+              "https://mint.gg/free-3d-models/download/$slug.glb" -o "$target"
+            python3 - "$target" <<'PY'
+          import sys
+          from pathlib import Path
+          path = Path(sys.argv[1])
+          data = path.read_bytes()
+          if len(data) < 100_000 or data[:4] != b"glTF":
+              raise SystemExit(f"El archivo no parece un GLB válido: {path}")
+          print(f"GLB validado: {path.name} · {len(data) / 1024 / 1024:.2f} MB")
+          PY
+          }
+          download_vehicle blue-hatchback-car blue-hatchback-car.glb
+          download_vehicle beige-hatchback-car beige-hatchback-car.glb
+          download_vehicle silver-sedan-car silver-sedan-car.glb
+          download_vehicle jdm-tuner-sports-car jdm-tuner-sports-car.glb
+          download_vehicle gt-race-car gt-race-car.glb
+          download_vehicle supercar supercar.glb
+          download_vehicle electric-hypercar electric-hypercar.glb
+          download_vehicle black-suv black-suv.glb
+          python3 -m json.tool cantabria3d/vehicles/catalog.json > /dev/null
+
       - name: Install Godot 4.3 and export templates
         uses: chickensoft-games/setup-godot@v1
         with:
