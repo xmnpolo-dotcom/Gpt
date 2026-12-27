@@ -3,12 +3,21 @@ extends Node3D
 # VitaVehicle Cantabria: escena 3D basada en cartografía y elevación de datos abiertos.
 const WORLD_LIMIT := 285.0
 const ROAD_STEP := 8.0
-const MAX_SPEED := 34.0
+const MAX_SPEED := 72.0
+const MAX_REVERSE_SPEED := 10.0
+const WHEELBASE := 2.68
 
 var car: Node3D
 var follow_camera: Camera3D
-var speed := 0.0
+var speed := 0.0 # velocidad longitudinal firmada, en m/s
 var steering := 0.0
+var lateral_speed := 0.0
+var yaw_rate := 0.0
+var handbrake_pressed := false
+var last_safe_position := Vector3.ZERO
+var last_safe_yaw := 0.0
+var car_visual: Node3D
+var wheel_nodes: Array[Node3D] = []
 var accelerate_pressed := false
 var brake_pressed := false
 var left_pressed := false
@@ -38,6 +47,7 @@ var menu_title: Label
 var menu_info: Label
 var menu_buttons: VBoxContainer
 var pause_button: Button
+var respawn_button: Button
 var car_body: MeshInstance3D
 var car_paint_index := 0
 var car_paints: Array[Color] = [
@@ -218,6 +228,8 @@ func _build_environment() -> void:
     sun.light_energy = 1.35
     sun.shadow_enabled = true
     sun.directional_shadow_mode = DirectionalLight3D.SHADOW_PARALLEL_4_SPLITS
+    sun.directional_shadow_max_distance = 520.0
+    sun.light_angular_distance = 0.45
     sun_light = sun
     add_child(sun)
 
@@ -699,58 +711,110 @@ func _build_geo_villages() -> void:
 func _build_geo_trees() -> void:
     if route_points.size() < 2:
         return
-    var positions: Array = []
-    var variants: Array = []
-    for i in range(0, route_points.size(), 18):
-        if positions.size() >= 900:
-            break
+    var positions: Array[Vector3] = []
+    var pines: Array[Vector3] = []
+    for i in range(0, route_points.size(), 8):
         var center := _route_point(i)
         for side in [-1.0, 1.0]:
             for j in range(3):
-                if positions.size() >= 900:
+                if positions.size() + pines.size() >= 1650:
                     break
-                var x: float = center.x + rng.randf_range(24.0, 120.0) * float(side)
-                var z: float = center.y + rng.randf_range(-100.0, 100.0)
+                var x := center.x + rng.randf_range(36.0, 185.0) * float(side)
+                var z := center.y + rng.randf_range(-95.0, 95.0)
                 var ground := _terrain_height(x, z)
-                if ground < 15.0:
+                if ground < 8.0:
                     continue
-                positions.append(Vector3(x, ground, z))
-                variants.append(j % 3)
-    if positions.is_empty():
+                var point := Vector3(x, ground, z)
+                if rng.randf() < 0.23:
+                    pines.append(point)
+                else:
+                    positions.append(point)
+    if positions.is_empty() and pines.is_empty():
         return
-    var trunk_mm := MultiMesh.new()
-    trunk_mm.transform_format = MultiMesh.TRANSFORM_3D
+    var all_positions: Array[Vector3] = []
+    all_positions.append_array(positions)
+    all_positions.append_array(pines)
+    var trunks_mm := MultiMesh.new()
+    trunks_mm.transform_format = MultiMesh.TRANSFORM_3D
+    trunks_mm.use_colors = true
     var trunk_mesh := CylinderMesh.new()
-    trunk_mesh.top_radius = 0.22
-    trunk_mesh.bottom_radius = 0.34
-    trunk_mesh.height = 3.6
-    trunk_mm.mesh = trunk_mesh
-    trunk_mm.instance_count = positions.size()
-    var crown_mm := MultiMesh.new()
-    crown_mm.transform_format = MultiMesh.TRANSFORM_3D
-    crown_mm.use_colors = true
-    var crown_mesh := SphereMesh.new()
-    crown_mesh.radius = 2.2
-    crown_mesh.height = 4.4
-    crown_mm.mesh = crown_mesh
-    crown_mm.instance_count = positions.size()
-    var greens := [Color(0.12, 0.30, 0.13), Color(0.16, 0.37, 0.17), Color(0.20, 0.34, 0.14)]
-    for i in range(positions.size()):
-        var at: Vector3 = positions[i]
-        trunk_mm.set_instance_transform(i, Transform3D(Basis.IDENTITY, at + Vector3(0.0, 1.8, 0.0)))
-        crown_mm.set_instance_transform(i, Transform3D(Basis.IDENTITY, at + Vector3(0.0, 4.0, 0.0)))
-        crown_mm.set_instance_color(i, greens[int(variants[i])])
-    var trunks := MultiMeshInstance3D.new()
-    trunks.multimesh = trunk_mm
-    trunks.material_override = _material(Color(0.29, 0.18, 0.10))
-    add_child(trunks)
-    var crowns := MultiMeshInstance3D.new()
-    crowns.multimesh = crown_mm
-    var crown_material := StandardMaterial3D.new()
-    crown_material.vertex_color_use_as_albedo = true
-    crown_material.roughness = 1.0
-    crowns.material_override = crown_material
-    add_child(crowns)
+    trunk_mesh.top_radius = 0.14
+    trunk_mesh.bottom_radius = 0.29
+    trunk_mesh.height = 5.2
+    trunk_mesh.radial_segments = 9
+    trunks_mm.mesh = trunk_mesh
+    trunks_mm.instance_count = all_positions.size()
+    for i in range(all_positions.size()):
+        var at := all_positions[i]
+        var scale := Vector3(rng.randf_range(0.78, 1.18), rng.randf_range(0.8, 1.25), rng.randf_range(0.78, 1.18))
+        trunks_mm.set_instance_transform(i, Transform3D(Basis.from_scale(scale), at + Vector3(0.0, 2.55 * scale.y, 0.0)))
+        trunks_mm.set_instance_color(i, Color(0.34, 0.22, 0.14).lerp(Color(0.48, 0.32, 0.20), rng.randf() * 0.35))
+    var trunk_instance := MultiMeshInstance3D.new()
+    trunk_instance.multimesh = trunks_mm
+    var trunk_material := StandardMaterial3D.new()
+    trunk_material.vertex_color_use_as_albedo = true
+    trunk_material.roughness = 1.0
+    trunk_instance.material_override = trunk_material
+    add_child(trunk_instance)
+    if not positions.is_empty():
+        var leaves_mm := MultiMesh.new()
+        leaves_mm.transform_format = MultiMesh.TRANSFORM_3D
+        leaves_mm.use_colors = true
+        var leaf_cluster := SphereMesh.new()
+        leaf_cluster.radius = 1.0
+        leaf_cluster.height = 2.0
+        leaf_cluster.radial_segments = 9
+        leaf_cluster.rings = 5
+        leaves_mm.mesh = leaf_cluster
+        var cluster_offsets := [Vector3(0.0, 5.5, 0.0), Vector3(1.0, 4.8, 0.1), Vector3(-0.95, 4.7, -0.1), Vector3(0.0, 4.6, 1.0), Vector3(0.0, 4.7, -0.95)]
+        var cluster_scales := [Vector3(1.35, 1.32, 1.3), Vector3(0.96, 1.05, 0.95), Vector3(1.03, 1.12, 0.98), Vector3(0.94, 1.02, 0.98), Vector3(0.98, 1.03, 0.92)]
+        leaves_mm.instance_count = positions.size() * cluster_offsets.size()
+        var greens := [Color(0.12, 0.29, 0.12), Color(0.17, 0.36, 0.16), Color(0.22, 0.39, 0.17), Color(0.26, 0.38, 0.14), Color(0.13, 0.32, 0.20)]
+        for i in range(positions.size()):
+            var at := positions[i]
+            var tint: Color = greens[rng.randi_range(0, greens.size() - 1)]
+            for j in range(cluster_offsets.size()):
+                var index := i * cluster_offsets.size() + j
+                var offset: Vector3 = cluster_offsets[j]
+                var size: Vector3 = cluster_scales[j] * rng.randf_range(0.84, 1.16)
+                var basis := Basis.from_scale(size)
+                basis = basis.rotated(Vector3.UP, rng.randf_range(-0.45, 0.45))
+                leaves_mm.set_instance_transform(index, Transform3D(basis, at + offset + Vector3(rng.randf_range(-0.18, 0.18), 0.0, rng.randf_range(-0.18, 0.18))))
+                leaves_mm.set_instance_color(index, tint.lerp(Color(0.34, 0.42, 0.17), rng.randf_range(0.0, 0.22)))
+        var leaves_instance := MultiMeshInstance3D.new()
+        leaves_instance.multimesh = leaves_mm
+        var leaves_material := StandardMaterial3D.new()
+        leaves_material.vertex_color_use_as_albedo = true
+        leaves_material.roughness = 1.0
+        leaves_material.cull_mode = BaseMaterial3D.CULL_DISABLED
+        leaves_instance.material_override = leaves_material
+        add_child(leaves_instance)
+    if not pines.is_empty():
+        var pine_mm := MultiMesh.new()
+        pine_mm.transform_format = MultiMesh.TRANSFORM_3D
+        pine_mm.use_colors = true
+        var pine_mesh := ConeMesh.new()
+        pine_mesh.bottom_radius = 1.35
+        pine_mesh.top_radius = 0.015
+        pine_mesh.height = 3.4
+        pine_mesh.radial_segments = 9
+        pine_mm.mesh = pine_mesh
+        pine_mm.instance_count = pines.size() * 3
+        for i in range(pines.size()):
+            var at := pines[i]
+            for level in range(3):
+                var index := i * 3 + level
+                var scale := 1.0 - float(level) * 0.21
+                var basis := Basis.from_scale(Vector3(scale, 0.85, scale))
+                pine_mm.set_instance_transform(index, Transform3D(basis, at + Vector3(0.0, 3.1 + float(level) * 1.1, 0.0)))
+                pine_mm.set_instance_color(index, Color(0.075, 0.22, 0.105).lerp(Color(0.20, 0.34, 0.16), rng.randf() * 0.35))
+        var pine_instance := MultiMeshInstance3D.new()
+        pine_instance.multimesh = pine_mm
+        var pine_material := StandardMaterial3D.new()
+        pine_material.vertex_color_use_as_albedo = true
+        pine_material.roughness = 1.0
+        pine_instance.material_override = pine_material
+        add_child(pine_instance)
 func _nearest_geo_place(position: Vector3) -> String:
     var best_name := "Cantabria"
     var best_distance := INF
