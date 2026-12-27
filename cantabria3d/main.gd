@@ -31,6 +31,7 @@ var collision_cells: Dictionary = {}
 var game_started := false
 var game_paused := false
 var crash_timer := 0.0
+var hud_root: Control
 var menu_overlay: Control
 var menu_title: Label
 var menu_info: Label
@@ -708,53 +709,202 @@ func _build_camera() -> void:
 
 func _build_ui() -> void:
     var layer := CanvasLayer.new()
+    layer.layer = 10
     add_child(layer)
-    var root := Control.new()
-    root.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-    layer.add_child(root)
+    hud_root = Control.new()
+    hud_root.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+    layer.add_child(hud_root)
     status_label = Label.new()
-    status_label.position = Vector2(22.0, 18.0)
-    status_label.size = Vector2(560.0, 44.0)
-    status_label.add_theme_font_size_override("font_size", 25)
+    status_label.position = Vector2(26.0, 18.0)
+    status_label.size = Vector2(540.0, 38.0)
+    status_label.add_theme_font_size_override("font_size", 26)
     status_label.add_theme_color_override("font_color", Color.WHITE)
-    root.add_child(status_label)
+    hud_root.add_child(status_label)
     speed_label = Label.new()
-    speed_label.position = Vector2(22.0, 54.0)
-    speed_label.size = Vector2(320.0, 38.0)
-    speed_label.add_theme_font_size_override("font_size", 21)
-    speed_label.add_theme_color_override("font_color", Color(1.0, 0.92, 0.62))
-    root.add_child(speed_label)
-    sensor_button = _make_button(root, "Giro: OFF", true, -180.0, 20.0, -20.0, 78.0)
+    speed_label.position = Vector2(26.0, 55.0)
+    speed_label.size = Vector2(260.0, 50.0)
+    speed_label.add_theme_font_size_override("font_size", 34)
+    speed_label.add_theme_color_override("font_color", Color(1.0, 0.88, 0.24))
+    hud_root.add_child(speed_label)
+    sensor_button = _make_button(hud_root, "GIRO OFF", true, -206.0, 18.0, -94.0, 74.0)
     sensor_button.pressed.connect(_toggle_sensor)
-    var calibrate := _make_button(root, "Calibrar", true, -180.0, 88.0, -20.0, 146.0)
+    var calibrate := _make_button(hud_root, "CALIBRAR", true, -206.0, 82.0, -94.0, 136.0)
     calibrate.pressed.connect(_calibrate_sensor)
-    var left_button := _make_button(root, "◀", false, 18.0, -112.0, 112.0, -18.0)
+    pause_button = _make_button(hud_root, "Ⅱ", true, -82.0, 18.0, -18.0, 74.0)
+    pause_button.pressed.connect(_pause_game)
+    var left_button := _make_button(hud_root, "◀", false, 24.0, -126.0, 144.0, -22.0)
     left_button.button_down.connect(func(): left_pressed = true)
     left_button.button_up.connect(func(): left_pressed = false)
-    var right_button := _make_button(root, "▶", false, 124.0, -112.0, 218.0, -18.0)
+    var right_button := _make_button(hud_root, "▶", false, 154.0, -126.0, 274.0, -22.0)
     right_button.button_down.connect(func(): right_pressed = true)
     right_button.button_up.connect(func(): right_pressed = false)
-    var brake_button := _make_button(root, "FRENO", true, -222.0, -112.0, -124.0, -18.0)
+    var brake_button := _make_button(hud_root, "FRENO", true, -272.0, -126.0, -150.0, -22.0)
     brake_button.button_down.connect(func(): brake_pressed = true)
     brake_button.button_up.connect(func(): brake_pressed = false)
-    var gas_button := _make_button(root, "GAS", true, -116.0, -112.0, -18.0, -18.0)
+    var gas_button := _make_button(hud_root, "GAS", true, -142.0, -126.0, -20.0, -22.0)
     gas_button.button_down.connect(func(): accelerate_pressed = true)
     gas_button.button_up.connect(func(): accelerate_pressed = false)
-    var hint := Label.new()
-    hint.text = "Giro desactivado al iniciar · calibra el móvil o usa ◀ ▶"
-    hint.position = Vector2(22.0, 94.0)
-    hint.size = Vector2(520.0, 30.0)
-    hint.add_theme_font_size_override("font_size", 15)
-    hint.add_theme_color_override("font_color", Color(0.92, 0.95, 0.98))
-    root.add_child(hint)
     var credit := Label.new()
-    credit.text = "Mapa: © OpenStreetMap contributors · Relieve: SRTM 1-arc-second / Tilezen AWS"
-    credit.position = Vector2(22.0, 122.0)
-    credit.size = Vector2(760.0, 22.0)
-    credit.add_theme_font_size_override("font_size", 11)
-    credit.add_theme_color_override("font_color", Color(0.9, 0.94, 0.9))
-    root.add_child(credit)
+    credit.text = "© OpenStreetMap contributors · SRTM 1-arc-second / Tilezen AWS"
+    credit.position = Vector2(26.0, -20.0)
+    credit.anchor_top = 1.0
+    credit.anchor_bottom = 1.0
+    credit.size = Vector2(700.0, 18.0)
+    credit.add_theme_font_size_override("font_size", 10)
+    credit.add_theme_color_override("font_color", Color(0.92, 0.94, 0.90, 0.85))
+    hud_root.add_child(credit)
+    _build_menu_overlay(layer)
+    _show_main_menu()
 
+func _build_menu_overlay(layer: CanvasLayer) -> void:
+    menu_overlay = Control.new()
+    menu_overlay.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+    menu_overlay.mouse_filter = Control.MOUSE_FILTER_STOP
+    layer.add_child(menu_overlay)
+    var shade := ColorRect.new()
+    shade.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+    shade.color = Color(0.015, 0.025, 0.04, 0.88)
+    menu_overlay.add_child(shade)
+    var panel := PanelContainer.new()
+    panel.anchor_left = 0.5
+    panel.anchor_right = 0.5
+    panel.anchor_top = 0.5
+    panel.anchor_bottom = 0.5
+    panel.offset_left = -290.0
+    panel.offset_right = 290.0
+    panel.offset_top = -245.0
+    panel.offset_bottom = 245.0
+    var style := StyleBoxFlat.new()
+    style.bg_color = Color(0.035, 0.075, 0.11, 0.97)
+    style.border_color = Color(0.17, 0.68, 0.84, 0.9)
+    style.set_border_width_all(2)
+    style.set_corner_radius_all(18)
+    style.set_content_margin_all(24)
+    panel.add_theme_stylebox_override("panel", style)
+    menu_overlay.add_child(panel)
+    var column := VBoxContainer.new()
+    column.add_theme_constant_override("separation", 14)
+    panel.add_child(column)
+    menu_title = Label.new()
+    menu_title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+    menu_title.add_theme_font_size_override("font_size", 32)
+    menu_title.add_theme_color_override("font_color", Color(0.93, 0.97, 1.0))
+    column.add_child(menu_title)
+    menu_info = Label.new()
+    menu_info.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+    menu_info.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+    menu_info.custom_minimum_size = Vector2(500.0, 54.0)
+    menu_info.add_theme_font_size_override("font_size", 15)
+    menu_info.add_theme_color_override("font_color", Color(0.73, 0.82, 0.88))
+    column.add_child(menu_info)
+    var separator := HSeparator.new()
+    column.add_child(separator)
+    menu_buttons = VBoxContainer.new()
+    menu_buttons.add_theme_constant_override("separation", 10)
+    column.add_child(menu_buttons)
+
+func _clear_menu_buttons() -> void:
+    for child in menu_buttons.get_children():
+        child.queue_free()
+
+func _add_menu_button(caption: String, callback: Callable) -> void:
+    var button := Button.new()
+    button.text = caption
+    button.custom_minimum_size = Vector2(0.0, 58.0)
+    button.add_theme_font_size_override("font_size", 21)
+    button.focus_mode = Control.FOCUS_NONE
+    var normal := StyleBoxFlat.new()
+    normal.bg_color = Color(0.08, 0.26, 0.36)
+    normal.border_color = Color(0.2, 0.64, 0.77)
+    normal.set_border_width_all(1)
+    normal.set_corner_radius_all(9)
+    normal.content_margin_left = 12.0
+    normal.content_margin_right = 12.0
+    button.add_theme_stylebox_override("normal", normal)
+    var hover := normal.duplicate() as StyleBoxFlat
+    hover.bg_color = Color(0.11, 0.39, 0.50)
+    button.add_theme_stylebox_override("hover", hover)
+    button.pressed.connect(callback)
+    menu_buttons.add_child(button)
+
+func _show_main_menu() -> void:
+    if menu_overlay == null:
+        return
+    game_paused = true
+    menu_overlay.visible = true
+    menu_title.text = "VITAVEHICLE · CANTABRIA"
+    menu_info.text = "Conduce por carreteras cartografiadas de Cantabria. Controles táctiles; el giro del móvil está desactivado hasta que lo actives."
+    _clear_menu_buttons()
+    _add_menu_button("JUGAR", Callable(self, "_start_game"))
+    _add_menu_button("GARAJE", Callable(self, "_show_garage"))
+    _add_menu_button("AJUSTES", Callable(self, "_show_settings"))
+
+func _start_game() -> void:
+    game_started = true
+    game_paused = false
+    menu_overlay.visible = false
+    speed = 0.0
+    steering = 0.0
+    left_pressed = false
+    right_pressed = false
+    accelerate_pressed = false
+    brake_pressed = false
+
+func _pause_game() -> void:
+    if not game_started:
+        return
+    game_paused = true
+    menu_overlay.visible = true
+    menu_title.text = "PAUSA"
+    menu_info.text = "Partida pausada · velocidad %d km/h" % int(speed * 3.6)
+    _clear_menu_buttons()
+    _add_menu_button("CONTINUAR", Callable(self, "_resume_game"))
+    _add_menu_button("VOLVER AL MENÚ", Callable(self, "_back_to_menu"))
+    _add_menu_button("AJUSTES", Callable(self, "_show_settings"))
+
+func _resume_game() -> void:
+    game_paused = false
+    menu_overlay.visible = false
+
+func _back_to_menu() -> void:
+    game_started = false
+    game_paused = true
+    speed = 0.0
+    steering = 0.0
+    _show_main_menu()
+
+func _show_garage() -> void:
+    menu_overlay.visible = true
+    menu_title.text = "GARAJE"
+    menu_info.text = "Elige el color del coche. Los cambios se aplican al vehículo."
+    _clear_menu_buttons()
+    _add_menu_button("CAMBIAR COLOR DEL COCHE", Callable(self, "_next_car_paint"))
+    _add_menu_button("VOLVER", Callable(self, "_show_main_menu"))
+
+func _next_car_paint() -> void:
+    car_paint_index = (car_paint_index + 1) % car_paints.size()
+    if car_body != null:
+        car_body.material_override = _material(car_paints[car_paint_index])
+    menu_info.text = "Color actualizado · %d/%d" % [car_paint_index + 1, car_paints.size()]
+
+func _show_settings() -> void:
+    menu_overlay.visible = true
+    menu_title.text = "AJUSTES"
+    menu_info.text = "Controles, sensor y calidad gráfica. En calidad ultra se activan sombras y antialiasing 4x."
+    _clear_menu_buttons()
+    _add_menu_button("GIRO DEL MÓVIL: " + ("ON" if tilt_enabled else "OFF"), Callable(self, "_toggle_sensor"))
+    _add_menu_button("CALIBRAR SENSOR", Callable(self, "_calibrate_sensor"))
+    _add_menu_button("GRÁFICOS: " + ("ULTRA" if graphics_ultra else "ALTO"), Callable(self, "_toggle_graphics"))
+    _add_menu_button("VOLVER", Callable(self, "_show_main_menu"))
+
+func _toggle_graphics() -> void:
+    graphics_ultra = not graphics_ultra
+    if sun_light != null:
+        sun_light.shadow_enabled = true
+        sun_light.light_energy = 1.35 if graphics_ultra else 1.0
+    get_viewport().msaa_3d = Viewport.MSAA_4X if graphics_ultra else Viewport.MSAA_2X
+    menu_info.text = "Calidad gráfica: " + ("ULTRA" if graphics_ultra else "ALTO")
+    _show_settings()
 func _make_button(root: Control, label_text: String, right_side: bool, left: float, top: float, right: float, bottom: float) -> Button:
     var button := Button.new()
     button.text = label_text
@@ -766,9 +916,10 @@ func _make_button(root: Control, label_text: String, right_side: bool, left: flo
     button.offset_top = top
     button.offset_right = right
     button.offset_bottom = bottom
-    button.add_theme_font_size_override("font_size", 20)
-    button.modulate = Color(1.0, 1.0, 1.0, 0.93)
+    button.add_theme_font_size_override("font_size", 27)
+    button.modulate = Color(1.0, 1.0, 1.0, 0.97)
     button.focus_mode = Control.FOCUS_NONE
+    button.custom_minimum_size = Vector2(0.0, 68.0)
     root.add_child(button)
     return button
 
@@ -776,13 +927,17 @@ func _toggle_sensor() -> void:
     tilt_enabled = not tilt_enabled
     if tilt_enabled:
         tilt_center = Input.get_accelerometer().x
-    sensor_button.text = "Giro: ON" if tilt_enabled else "Giro: OFF"
+    sensor_button.text = "GIRO ON" if tilt_enabled else "GIRO OFF"
+    if menu_overlay != null and menu_overlay.visible and menu_title != null and menu_title.text == "AJUSTES":
+        _show_settings()
 
 func _calibrate_sensor() -> void:
     tilt_center = Input.get_accelerometer().x
     tilt_enabled = true
     if sensor_button != null:
-        sensor_button.text = "Giro: ON"
+        sensor_button.text = "GIRO ON"
+    if menu_overlay != null and menu_overlay.visible and menu_title != null and menu_title.text == "AJUSTES":
+        _show_settings()
 
 func _read_tilt_steering() -> float:
     var raw_tilt := Input.get_accelerometer().x - tilt_center
