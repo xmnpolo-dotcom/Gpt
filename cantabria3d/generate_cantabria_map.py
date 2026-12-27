@@ -268,6 +268,15 @@ def overpass_roads_and_buildings():
                     if len(geometry) < 2:
                         continue
                     tags = item.get("tags", {})
+                    # Overpass consulta el rectángulo; la escena solo conserva geometría
+                    # perteneciente al polígono administrativo de Cantabria.
+                    check_step = max(1, len(geometry) // 20)
+                    geo_samples = geometry[::check_step]
+                    if BOUNDARY_RINGS["outer"] and not any(
+                        _point_in_cantabria(float(point["lat"]), float(point["lon"]))
+                        for point in geo_samples
+                    ):
+                        continue
                     points = [to_local(p["lat"], p["lon"]) for p in geometry]
                     if "highway" in tags:
                         roads.append({
@@ -279,6 +288,10 @@ def overpass_roads_and_buildings():
                         xs = [p[0] for p in points[:-1]]
                         zs = [p[1] for p in points[:-1]]
                         width, depth = max(xs) - min(xs), max(zs) - min(zs)
+                        center_x = (min(xs) + max(xs)) * 0.5
+                        center_z = (min(zs) + max(zs)) * 0.5
+                        if BOUNDARY_RINGS["outer"] and not _point_in_cantabria(*_to_geo(center_x, center_z)):
+                            continue
                         area = width * depth
                         if 3.0 <= width <= 70.0 and 3.0 <= depth <= 70.0 and 12.0 <= area <= 2500.0:
                             try:
@@ -292,7 +305,7 @@ def overpass_roads_and_buildings():
                             if height <= 0:
                                 height = max(4.0, levels * 3.0) if levels > 0 else (7.0 if tags.get("building") in ("house", "detached", "residential") else 10.0)
                             buildings.append({
-                                "center": [round((min(xs) + max(xs)) / 2, 2), round((min(zs) + max(zs)) / 2, 2)],
+                                "center": [round(center_x, 2), round(center_z, 2)],
                                 "size": [round(width, 2), round(depth, 2)],
                                 "footprint": [[round(px, 2), round(pz, 2)] for px, pz in points[:-1]],
                                 "height": round(min(height, 45.0), 1),
@@ -309,6 +322,10 @@ def overpass_roads_and_buildings():
                         xs = [p[0] for p in points[:-1]]
                         zs = [p[1] for p in points[:-1]]
                         width, depth = max(xs) - min(xs), max(zs) - min(zs)
+                        center_x = (min(xs) + max(xs)) * 0.5
+                        center_z = (min(zs) + max(zs)) * 0.5
+                        if BOUNDARY_RINGS["outer"] and not _point_in_cantabria(*_to_geo(center_x, center_z)):
+                            continue
                         if width >= 15.0 and depth >= 15.0:
                             landcover.append({
                                 "kind": tags.get("landuse", tags.get("natural", "grass")),
@@ -554,6 +571,8 @@ def download_pnoa_detail_patches(output_dir: Path, route):
             cz = min_z + half + row * spacing_m
             lat = ORIGIN_LAT + cz / 111132.0
             lon = ORIGIN_LON + cx / (111320.0 * math.cos(math.radians(ORIGIN_LAT)))
+            if not _patch_intersects_cantabria(cx, cz, half):
+                continue
             centers.append((f"Sector {col + 1}-{row + 1}", lat, lon, cx, cz))
     print(f"PNOA: preparando cuadrícula de {columns} x {rows} = {len(centers)} teselas 4K.")
 
@@ -760,6 +779,7 @@ def generate_route_minimap(output_dir: Path, route):
 
 def main():
     out = Path(__file__).resolve().parent / "map_data.json"
+    fetch_cantabria_boundary()
     roads, buildings, landcover = overpass_roads_and_buildings()
     route, route_distance = fetch_osrm_route()
     # Keep real OSM buildings around the actual driving corridor, not an arbitrary
@@ -775,11 +795,25 @@ def main():
         if distance_to_route(b) <= 2200.0 ** 2
     ]
     buildings.sort(key=distance_to_route)
-    buildings = buildings[:10000]
+    buildings = buildings[:12000]
+    # Mantener vegetación y zonas urbanas vinculadas a la nueva ruta circular,
+    # sin importar polígonos lejanos o ajenos al territorio.
+    def landcover_distance(item):
+        points = item.get("points", [])
+        if not points:
+            return float("inf")
+        cx = sum(float(point[0]) for point in points) / len(points)
+        cz = sum(float(point[1]) for point in points) / len(points)
+        return min((cx - rx) ** 2 + (cz - rz) ** 2 for rx, rz in route_samples)
+    landcover = [item for item in landcover if landcover_distance(item) <= 8500.0 ** 2]
+    landcover.sort(key=landcover_distance)
+    landcover = landcover[:18000]
     print(f"Edificios OSM dentro del corredor de conducción: {len(buildings)}.")
+    print(f"Zonas naturales/urbanas cercanas a carreteras: {len(landcover)}.")
     if not roads:
         roads = [{"type": "primary", "name": "Ruta principal Cantabria", "points": route}]
     elevations = fetch_elevation_grid()
+    land_mask_b64 = _land_mask_base64()
     output_dir = Path(__file__).resolve().parent
     generate_surface_textures(output_dir)
     pnoa_path = output_dir / "pnoa_cantabria.jpg"
@@ -792,10 +826,16 @@ def main():
     min_x, min_z = to_local(MIN_LAT, MIN_LON)
     max_x, max_z = to_local(MAX_LAT, MAX_LON)
     data = {
-        "source": "OpenStreetMap contributors (ODbL); SRTM 1-arc-second via Tilezen/AWS Terrain Tiles; OSRM",
+        "source": "OpenStreetMap contributors (ODbL); SRTM 1-arc-second via Tilezen/AWS Terrain Tiles; OSRM; IGN PNOA orthophoto",
+        "boundary_relation_id": CANTABRIA_RELATION_ID,
         "origin": [ORIGIN_LAT, ORIGIN_LON],
         "bounds": [min_x, min_z, max_x, max_z],
-        "grid": {"width": GRID_W, "height": GRID_H, "elevations": elevations},
+        "grid": {
+            "width": GRID_W,
+            "height": GRID_H,
+            "elevations": elevations,
+            "land_mask_b64": land_mask_b64,
+        },
         "roads": roads,
         "buildings": buildings,
         "landcover": landcover,
