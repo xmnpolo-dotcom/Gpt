@@ -308,7 +308,9 @@ def download_pnoa_detail_patches(output_dir: Path, route):
 
     centers = []
     if route:
-        centers.append(("Santander", route[0][0], route[0][1]))
+        first_lat = ORIGIN_LAT + float(route[0][1]) / 111132.0
+        first_lon = ORIGIN_LON + float(route[0][0]) / (111320.0 * math.cos(math.radians(ORIGIN_LAT)))
+        centers.append(("Santander", first_lat, first_lon))
         cumulative = 0.0
         next_sample = 1100.0
         previous = route[0]
