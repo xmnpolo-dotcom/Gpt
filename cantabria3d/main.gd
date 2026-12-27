@@ -922,44 +922,218 @@ func _add_tree(at: Vector3, variant: int) -> void:
     crown.position = at + Vector3(0.0, 4.0, 0.0)
     add_child(crown)
 
+func _paint_material(color: Color) -> StandardMaterial3D:
+    var material := StandardMaterial3D.new()
+    material.albedo_color = color
+    material.metallic = 0.58
+    material.roughness = 0.23
+    material.clearcoat_enabled = true
+    material.clearcoat = 0.72
+    material.clearcoat_roughness = 0.18
+    return material
+
+func _make_car_panel(parent: Node3D, size: Vector3, color: Color, at: Vector3, roughness: float = 0.35, metallic: float = 0.0) -> MeshInstance3D:
+    var part := MeshInstance3D.new()
+    var mesh := BoxMesh.new()
+    mesh.size = size
+    part.mesh = mesh
+    var material := StandardMaterial3D.new()
+    material.albedo_color = color
+    material.roughness = roughness
+    material.metallic = metallic
+    part.material_override = material
+    part.position = at
+    parent.add_child(part)
+    return part
+
+func _make_car_lens(parent: Node3D, at: Vector3, color: Color, size: Vector3, luminous: bool = false) -> void:
+    var lens := MeshInstance3D.new()
+    var mesh := SphereMesh.new()
+    mesh.radius = 1.0
+    mesh.height = 1.0
+    mesh.radial_segments = 12
+    mesh.rings = 6
+    lens.mesh = mesh
+    lens.scale = size
+    var material := StandardMaterial3D.new()
+    material.albedo_color = color
+    material.roughness = 0.16
+    material.metallic = 0.18
+    if luminous:
+        material.emission_enabled = true
+        material.emission = color
+        material.emission_energy_multiplier = 1.35
+    lens.material_override = material
+    lens.position = at
+    parent.add_child(lens)
+
 func _build_car() -> void:
     car = Node3D.new()
     if use_geo_map:
         var start: Array = geo_data.get("start", [0.0, 0.0])
         var sx := float(start[0])
         var sz := float(start[1])
-        car.position = Vector3(sx, _terrain_height(sx, sz) + 0.65, sz)
+        car.position = Vector3(sx, _terrain_height(sx, sz) + 0.32, sz)
         var initial_sample := _route_sample(0.0)
         var direction: Vector2 = initial_sample["direction"]
         car.rotation.y = atan2(direction.x, direction.y)
     else:
-        car.position = Vector3(_road_x(-250.0), _terrain_height(_road_x(-250.0), -250.0) + 0.65, -250.0)
+        var start_x := _road_x(-250.0)
+        car.position = Vector3(start_x, _terrain_height(start_x, -250.0) + 0.32, -250.0)
     add_child(car)
-    car_body = _make_box(car, Vector3(1.9, 0.68, 4.35), car_paints[car_paint_index], Vector3(0.0, 0.88, 0.0))
-    _make_box(car, Vector3(1.58, 0.92, 1.95), Color(0.10, 0.16, 0.20), Vector3(0.0, 1.62, -0.15))
-    _make_box(car, Vector3(1.67, 0.12, 1.0), Color(0.12, 0.42, 0.78), Vector3(0.0, 1.27, 1.25))
+    car_visual = Node3D.new()
+    car.add_child(car_visual)
+    # Carrocería esculpida por secciones: capó bajo, aletas y cola estrecha.
+    var hull := SurfaceTool.new()
+    hull.begin(Mesh.PRIMITIVE_TRIANGLES)
+    var zs := [-2.24, -1.72, -0.72, 0.42, 1.42, 2.18]
+    var widths := [0.72, 0.91, 0.94, 0.90, 0.83, 0.68]
+    var lower_y := [0.48, 0.37, 0.34, 0.34, 0.38, 0.47]
+    var upper_y := [0.88, 1.02, 0.94, 0.90, 0.84, 0.72]
+    var lb: Array[Vector3] = []
+    var rb: Array[Vector3] = []
+    var lt: Array[Vector3] = []
+    var rt: Array[Vector3] = []
+    for i in range(zs.size()):
+        lb.append(Vector3(-widths[i], lower_y[i], zs[i]))
+        rb.append(Vector3(widths[i], lower_y[i], zs[i]))
+        lt.append(Vector3(-widths[i] * 0.96, upper_y[i], zs[i]))
+        rt.append(Vector3(widths[i] * 0.96, upper_y[i], zs[i]))
+    var paint_color: Color = car_paints[car_paint_index]
+    for i in range(zs.size() - 1):
+        _add_surface_quad(hull, lb[i], lb[i + 1], lt[i + 1], lt[i], paint_color)
+        _add_surface_quad(hull, rt[i], rt[i + 1], rb[i + 1], rb[i], paint_color)
+        _add_surface_quad(hull, lt[i], lt[i + 1], rt[i + 1], rt[i], paint_color)
+        _add_surface_quad(hull, lb[i], rb[i], rb[i + 1], lb[i + 1], Color(0.035, 0.04, 0.05))
+    _add_surface_quad(hull, lb[0], lt[0], rt[0], rb[0], paint_color.darkened(0.12))
+    _add_surface_quad(hull, lb[lb.size()-1], rb[rb.size()-1], rt[rt.size()-1], lt[lt.size()-1], paint_color)
+    hull.generate_normals()
+    car_body = MeshInstance3D.new()
+    car_body.mesh = hull.commit()
+    car_body.material_override = _paint_material(paint_color)
+    car_visual.add_child(car_body)
+    # Cabina trapezoidal con lunas inclinadas, pilares y techo integrado.
+    var glass := SurfaceTool.new()
+    glass.begin(Mesh.PRIMITIVE_TRIANGLES)
+    var frame := SurfaceTool.new()
+    frame.begin(Mesh.PRIMITIVE_TRIANGLES)
+    var rear_low_l := Vector3(-0.74, 1.03, -1.48)
+    var rear_low_r := Vector3(0.74, 1.03, -1.48)
+    var front_low_l := Vector3(-0.76, 1.04, 1.16)
+    var front_low_r := Vector3(0.76, 1.04, 1.16)
+    var rear_high_l := Vector3(-0.59, 1.78, -0.70)
+    var rear_high_r := Vector3(0.59, 1.78, -0.70)
+    var front_high_l := Vector3(-0.60, 1.78, 0.48)
+    var front_high_r := Vector3(0.60, 1.78, 0.48)
+    _add_surface_quad(glass, rear_low_l, front_low_l, front_high_l, rear_high_l, Color(0.035, 0.07, 0.11))
+    _add_surface_quad(glass, front_low_r, rear_low_r, rear_high_r, front_high_r, Color(0.035, 0.07, 0.11))
+    _add_surface_quad(glass, front_low_l, front_low_r, front_high_r, front_high_l, Color(0.055, 0.105, 0.16))
+    _add_surface_quad(glass, rear_low_r, rear_low_l, rear_high_l, rear_high_r, Color(0.04, 0.075, 0.12))
+    _add_surface_quad(glass, rear_high_l, front_high_l, front_high_r, rear_high_r, paint_color.darkened(0.08))
+    # Pilares de ventanilla y marcos discretos en vez de una caja sólida.
+    _add_surface_quad(frame, rear_low_l, rear_high_l, rear_high_l + Vector3(0.08, 0.0, 0.0), rear_low_l + Vector3(0.08, 0.0, 0.0), Color(0.09, 0.105, 0.12))
+    _add_surface_quad(frame, front_high_l, front_low_l, front_low_l + Vector3(0.07, 0.0, 0.0), front_high_l + Vector3(0.07, 0.0, 0.0), Color(0.09, 0.105, 0.12))
+    _add_surface_quad(frame, rear_low_r, rear_low_r + Vector3(-0.08, 0.0, 0.0), rear_high_r + Vector3(-0.08, 0.0, 0.0), rear_high_r, Color(0.09, 0.105, 0.12))
+    _add_surface_quad(frame, front_low_r, front_low_r + Vector3(-0.07, 0.0, 0.0), front_high_r + Vector3(-0.07, 0.0, 0.0), front_high_r, Color(0.09, 0.105, 0.12))
+    glass.generate_normals()
+    var glass_instance := MeshInstance3D.new()
+    glass_instance.mesh = glass.commit()
+    var glass_material := StandardMaterial3D.new()
+    glass_material.vertex_color_use_as_albedo = true
+    glass_material.roughness = 0.16
+    glass_material.metallic = 0.35
+    glass_instance.material_override = glass_material
+    car_visual.add_child(glass_instance)
+    frame.generate_normals()
+    var frame_instance := MeshInstance3D.new()
+    frame_instance.mesh = frame.commit()
+    var frame_material := StandardMaterial3D.new()
+    frame_material.vertex_color_use_as_albedo = true
+    frame_material.metallic = 0.48
+    frame_material.roughness = 0.28
+    frame_instance.material_override = frame_material
+    car_visual.add_child(frame_instance)
+    # Alerón trasero, parachoques, difusor y detalles inferiores.
+    _make_car_panel(car_visual, Vector3(1.48, 0.08, 0.20), Color(0.07, 0.075, 0.085), Vector3(0.0, 1.27, -2.02), 0.26, 0.42)
+    _make_car_panel(car_visual, Vector3(1.62, 0.15, 0.18), Color(0.075, 0.085, 0.10), Vector3(0.0, 0.48, -2.13), 0.34, 0.55)
+    _make_car_panel(car_visual, Vector3(1.58, 0.13, 0.17), Color(0.08, 0.085, 0.09), Vector3(0.0, 0.49, 2.08), 0.32, 0.55)
+    _make_car_panel(car_visual, Vector3(1.26, 0.09, 0.28), Color(0.025, 0.028, 0.032), Vector3(0.0, 0.39, -1.78), 0.42, 0.2)
+    for x_sign in [-1.0, 1.0]:
+        _make_car_lens(car_visual, Vector3(x_sign * 0.57, 0.77, 2.12), Color(0.82, 0.92, 1.0), Vector3(0.34, 0.11, 0.12), true)
+        _make_car_lens(car_visual, Vector3(x_sign * 0.63, 0.80, -2.08), Color(0.92, 0.045, 0.035), Vector3(0.30, 0.12, 0.09), true)
+        _make_car_lens(car_visual, Vector3(x_sign * 0.96, 1.20, 0.48), paint_color.lightened(0.08), Vector3(0.17, 0.10, 0.28))
+        _make_car_panel(car_visual, Vector3(0.10, 0.045, 0.25), Color(0.045, 0.05, 0.06), Vector3(x_sign * 0.93, 1.07, -0.22), 0.32, 0.38)
+        _make_car_panel(car_visual, Vector3(0.045, 0.12, 0.26), Color(0.17, 0.17, 0.18), Vector3(x_sign * 0.90, 0.91, -0.12), 0.5, 0.65)
+    # Matrícula y tubos de escape.
+    _make_car_panel(car_visual, Vector3(0.52, 0.19, 0.025), Color(0.83, 0.84, 0.80), Vector3(0.0, 0.69, -2.245), 0.62, 0.04)
+    for x_sign in [-1.0, 1.0]:
+        var exhaust := MeshInstance3D.new()
+        var exhaust_mesh := CylinderMesh.new()
+        exhaust_mesh.top_radius = 0.105
+        exhaust_mesh.bottom_radius = 0.12
+        exhaust_mesh.height = 0.30
+        exhaust_mesh.radial_segments = 16
+        exhaust.mesh = exhaust_mesh
+        exhaust.rotation.x = PI * 0.5
+        exhaust.position = Vector3(x_sign * 0.48, 0.40, -2.18)
+        var exhaust_material := StandardMaterial3D.new()
+        exhaust_material.albedo_color = Color(0.18, 0.19, 0.20)
+        exhaust_material.metallic = 0.85
+        exhaust_material.roughness = 0.24
+        exhaust.material_override = exhaust_material
+        car_visual.add_child(exhaust)
+    wheel_nodes.clear()
     for x_sign in [-1.0, 1.0]:
         for z_sign in [-1.0, 1.0]:
-            var wheel := MeshInstance3D.new()
-            var wheel_mesh := CylinderMesh.new()
-            wheel_mesh.top_radius = 0.44
-            wheel_mesh.bottom_radius = 0.44
-            wheel_mesh.height = 0.36
-            wheel_mesh.radial_segments = 24
-            wheel.mesh = wheel_mesh
-            wheel.material_override = _material(Color(0.025, 0.025, 0.03))
-            wheel.position = Vector3(x_sign * 1.02, 0.46, z_sign * 1.38)
-            wheel.rotation.z = PI * 0.5
-            car.add_child(wheel)
+            var wheel_node := Node3D.new()
+            wheel_node.position = Vector3(x_sign * 0.98, 0.46, z_sign * 1.42)
+            wheel_node.rotation.z = PI * 0.5
+            car_visual.add_child(wheel_node)
+            var tyre := MeshInstance3D.new()
+            var tyre_mesh := CylinderMesh.new()
+            tyre_mesh.top_radius = 0.43
+            tyre_mesh.bottom_radius = 0.43
+            tyre_mesh.height = 0.34
+            tyre_mesh.radial_segments = 32
+            tyre.mesh = tyre_mesh
+            var tyre_material := StandardMaterial3D.new()
+            tyre_material.albedo_color = Color(0.018, 0.021, 0.025)
+            tyre_material.roughness = 0.96
+            tyre.mesh.surface_set_material(0, tyre_material)
+            wheel_node.add_child(tyre)
+            var rim := MeshInstance3D.new()
+            var rim_mesh := CylinderMesh.new()
+            rim_mesh.top_radius = 0.255
+            rim_mesh.bottom_radius = 0.255
+            rim_mesh.height = 0.355
+            rim_mesh.radial_segments = 32
+            rim.mesh = rim_mesh
+            var rim_material := StandardMaterial3D.new()
+            rim_material.albedo_color = Color(0.43, 0.47, 0.51)
+            rim_material.metallic = 0.86
+            rim_material.roughness = 0.22
+            rim.material_override = rim_material
+            wheel_node.add_child(rim)
+            var hub := MeshInstance3D.new()
+            var hub_mesh := CylinderMesh.new()
+            hub_mesh.top_radius = 0.085
+            hub_mesh.bottom_radius = 0.085
+            hub_mesh.height = 0.37
+            hub_mesh.radial_segments = 16
+            hub.mesh = hub_mesh
+            hub.material_override = rim_material
+            wheel_node.add_child(hub)
+            wheel_nodes.append(wheel_node)
+    last_safe_position = car.position
+    last_safe_yaw = car.rotation.y
 func _build_camera() -> void:
     follow_camera = Camera3D.new()
     follow_camera.current = true
-    follow_camera.fov = 62.0
+    follow_camera.fov = 63.0
     follow_camera.far = 75000.0
-    follow_camera.position = car.position + Vector3(0.0, 4.6, -8.5)
+    follow_camera.position = car.position + Vector3(0.0, 5.0, -10.0)
     add_child(follow_camera)
     follow_camera.look_at(car.position + Vector3(0.0, 1.1, 8.0), Vector3.UP)
-
 func _build_ui() -> void:
     var layer := CanvasLayer.new()
     layer.layer = 10
