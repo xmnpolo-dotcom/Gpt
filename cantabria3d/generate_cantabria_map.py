@@ -230,7 +230,7 @@ def main():
     min_x, min_z = to_local(MIN_LAT, MIN_LON)
     max_x, max_z = to_local(MAX_LAT, MAX_LON)
     data = {
-        "source": "OpenStreetMap contributors; Copernicus DEM GLO-90 via Open-Meteo; OSRM",
+        "source": "OpenStreetMap contributors (ODbL); SRTM 1-arc-second via Tilezen/AWS Terrain Tiles; OSRM",
         "origin": [ORIGIN_LAT, ORIGIN_LON],
         "bounds": [min_x, min_z, max_x, max_z],
         "grid": {"width": GRID_W, "height": GRID_H, "elevations": elevations},
