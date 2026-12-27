@@ -590,7 +590,7 @@ func _build_ui() -> void:
     hint.add_theme_color_override("font_color", Color(0.92, 0.95, 0.98))
     root.add_child(hint)
     var credit := Label.new()
-    credit.text = "Mapa: © OpenStreetMap contributors · Relieve: Copernicus DEM GLO-90 / Open-Meteo"
+    credit.text = "Mapa: © OpenStreetMap contributors · Relieve: SRTM 1-arc-second / Tilezen AWS"
     credit.position = Vector2(22.0, 122.0)
     credit.size = Vector2(760.0, 22.0)
     credit.add_theme_font_size_override("font_size", 11)
