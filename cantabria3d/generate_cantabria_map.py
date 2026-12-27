@@ -23,7 +23,7 @@ from pathlib import Path
 MIN_LAT, MAX_LAT = 43.205, 43.535
 MIN_LON, MAX_LON = -4.225, -3.615
 ORIGIN_LAT, ORIGIN_LON = 43.37, -3.92
-GRID_W, GRID_H = 384, 288
+GRID_W, GRID_H = 768, 576
 USER_AGENT = "VitaVehicle-Cantabria/0.2 (OpenStreetMap/Copernicus map build)"
 
 STOPS = [
