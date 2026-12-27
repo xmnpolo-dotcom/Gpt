@@ -36,8 +36,12 @@ jobs:
           data = json.loads(p.read_text(encoding="utf-8"))
           assert len(data.get("route", [])) > 2, "La ruta de Cantabria está vacía"
           assert len(data.get("roads", [])) > 0, "No se descargaron carreteras"
+          assert len(data.get("buildings", [])) > 0, "No se descargaron edificios"
+          assert any(len(b.get("footprint", [])) >= 3 for b in data["buildings"]), "Los edificios no tienen huellas poligonales"
+          assert len(data.get("landcover", [])) > 0, "No se descargaron zonas verdes/agua"
+          assert data["grid"]["width"] >= 700 and data["grid"]["height"] >= 500, "El relieve tiene resolución insuficiente"
           assert len(data.get("grid", {}).get("elevations", [])) == data["grid"]["width"] * data["grid"]["height"], "La malla de elevación está incompleta"
-          print(f"Mapa validado: {len(data['roads'])} carreteras, {len(data.get('buildings', []))} edificios y {len(data['route'])} puntos de ruta.")
+          print(f"Mapa validado: {len(data['roads'])} carreteras, {len(data['buildings'])} edificios 3D, {len(data.get('landcover', []))} zonas de terreno y {len(data['route'])} puntos de ruta.")
           PY
 
       - name: Install Godot 4.3 and export templates
