@@ -6,7 +6,7 @@ signal package_failed(package_id: String, message: String)
 signal packages_ready
 
 const MANIFEST_PATH := "res://world/manifest.json"
-const REMOTE_MANIFEST_URL := "https://raw.githubusercontent.com/xmnpolo-dotcom/Gpt/vitavehicle-7gb-world/cantabria3d/world/manifest.json"
+const REMOTE_MANIFEST_URL := "https://github.com/xmnpolo-dotcom/Gpt/releases/latest/download/manifest.json"
 const LOCAL_DIRECTORY := "user://world_packages"
 
 var _manifest: Dictionary = {}

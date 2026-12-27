@@ -5,10 +5,11 @@ on:
   push:
     paths:
       - 'cantabria3d/**'
+      - 'tools/package_world.py'
       - '.github/workflows/build-cantabria3d-apk.yml'
 
 permissions:
-  contents: read
+  contents: write
 
 concurrency:
   group: vitavehicle-7gb-world-build
@@ -63,6 +64,19 @@ jobs:
           print("Texturas y velocímetro: asfalto, aceras, fachadas, tejas y HUD validados.")
           print(f"Ortofoto PNOA general: integrada. Parches locales de mayor resolución: {len(patches)}.")
           PY
+
+      - name: Package full-resolution PNOA world data
+        env:
+          VITAVEHICLE_RELEASE_TAG: vitavehicle-world-${{ github.run_id }}
+        run: |
+          python3 tools/package_world.py \
+            --map-data cantabria3d/map_data.json \
+            --tile-dir cantabria3d \
+            --output-dir cantabria3d/world_packages \
+            --manifest cantabria3d/world/manifest.json \
+            --repository xmnpolo-dotcom/Gpt \
+            --release-tag "$VITAVEHICLE_RELEASE_TAG" \
+            --max-package-mib 450
 
       - name: Download realistic CC0 sedan model
         run: |
@@ -181,7 +195,7 @@ jobs:
       - name: Verify resource-only Android export preset
         run: |
           grep -F 'export_filter="all_resources"' cantabria3d/export_presets.cfg
-          grep -F 'include_filter="map_data.json,vehicles/catalog.json,vehicles/*.glb,world/manifest.json"' cantabria3d/export_presets.cfg
+          grep -F 'exclude_filter="pnoa_detalle_*.jpg"' cantabria3d/export_presets.cfg
           test -f cantabria3d/WorldPackageManager.gd
           test -f cantabria3d/world/manifest.json
           python3 -m json.tool cantabria3d/world/manifest.json > /dev/null
@@ -220,6 +234,35 @@ jobs:
             exit 1
           fi
           test -s build/VitaVehicle-Cantabria.apk
+          APK_SIZE=$(stat -c %s build/VitaVehicle-Cantabria.apk)
+          echo "APK size: $APK_SIZE bytes"
+          test "$APK_SIZE" -lt 1900000000 || { echo "APK is still too large for reliable direct installation."; exit 1; }
+          if unzip -Z1 build/VitaVehicle-Cantabria.apk | grep -q 'pnoa_detalle_'; then
+            echo "High-resolution tiles were accidentally embedded in the APK."
+            exit 1
+          fi
+          "$ANDROID_HOME/build-tools/34.0.0/aapt" dump badging build/VitaVehicle-Cantabria.apk | grep -F "package: name='com.vitavehicle.cantabria'"
+          "$ANDROID_HOME/build-tools/34.0.0/zipalign" -c -v 4 build/VitaVehicle-Cantabria.apk
+          "$ANDROID_HOME/build-tools/34.0.0/apksigner" verify --verbose build/VitaVehicle-Cantabria.apk
+
+      - name: Publish regional PNOA data packages
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VITAVEHICLE_RELEASE_TAG: vitavehicle-world-${{ github.run_id }}
+        run: |
+          shopt -s nullglob
+          PACKAGES=(cantabria3d/world_packages/cantabria-ortho-*.zip)
+          test "${#PACKAGES[@]}" -gt 0
+          if gh release view "$VITAVEHICLE_RELEASE_TAG" >/dev/null 2>&1; then
+            gh release upload "$VITAVEHICLE_RELEASE_TAG" "${PACKAGES[@]}" cantabria3d/world/manifest.json --clobber
+            gh release edit "$VITAVEHICLE_RELEASE_TAG" --latest --title "VitaVehicle Cantabria World Data"
+          else
+            gh release create "$VITAVEHICLE_RELEASE_TAG" --latest \
+              --title "VitaVehicle Cantabria World Data" \
+              --notes "Ortofotos PNOA originales en sectores ZIP de menos de 450 MiB. Sin reducción de resolución ni recompresión."
+            gh release upload "$VITAVEHICLE_RELEASE_TAG" "${PACKAGES[@]}" cantabria3d/world/manifest.json
+          fi
+          echo "Publicado manifiesto y ${#PACKAGES[@]} paquetes PNOA."
 
       - name: Upload APK artifact
         uses: actions/upload-artifact@v4
