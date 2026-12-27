@@ -281,6 +281,8 @@ func _road_width(kind: String) -> float:
 func _build_geo_roads() -> void:
     var surface := SurfaceTool.new()
     surface.begin(Mesh.PRIMITIVE_TRIANGLES)
+    var markings := SurfaceTool.new()
+    markings.begin(Mesh.PRIMITIVE_TRIANGLES)
     for road in geo_data.get("roads", []):
         var points: Array = road.get("points", [])
         if points.size() < 2:
@@ -289,12 +291,15 @@ func _build_geo_roads() -> void:
         var width := _road_width(kind)
         var color := Color(0.13, 0.14, 0.15)
         if kind in ["motorway", "motorway_link", "trunk", "trunk_link"]:
-            color = Color(0.20, 0.19, 0.18)
+            color = Color(0.19, 0.19, 0.19)
+        elif kind in ["residential", "living_street", "service"]:
+            color = Color(0.16, 0.17, 0.17)
         for i in range(points.size() - 1):
             var a := Vector2(float(points[i][0]), float(points[i][1]))
             var b := Vector2(float(points[i + 1][0]), float(points[i + 1][1]))
             var direction := b - a
-            if direction.length() < 0.5:
+            var segment_length := direction.length()
+            if segment_length < 0.5:
                 continue
             direction = direction.normalized()
             var side := Vector2(-direction.y, direction.x) * (width * 0.5)
@@ -302,16 +307,26 @@ func _build_geo_roads() -> void:
             var ar := a - side
             var bl := b + side
             var br := b - side
-            var v1 := Vector3(al.x, _terrain_height(al.x, al.y) + 0.35, al.y)
-            var v2 := Vector3(ar.x, _terrain_height(ar.x, ar.y) + 0.35, ar.y)
-            var v3 := Vector3(bl.x, _terrain_height(bl.x, bl.y) + 0.35, bl.y)
-            var v4 := Vector3(br.x, _terrain_height(br.x, br.y) + 0.35, br.y)
+            var v1 := Vector3(al.x, _terrain_height(al.x, al.y) + 0.36, al.y)
+            var v2 := Vector3(ar.x, _terrain_height(ar.x, ar.y) + 0.36, ar.y)
+            var v3 := Vector3(bl.x, _terrain_height(bl.x, bl.y) + 0.36, bl.y)
+            var v4 := Vector3(br.x, _terrain_height(br.x, br.y) + 0.36, br.y)
             surface.set_color(color); surface.add_vertex(v1)
             surface.set_color(color); surface.add_vertex(v3)
             surface.set_color(color); surface.add_vertex(v2)
             surface.set_color(color); surface.add_vertex(v2)
             surface.set_color(color); surface.add_vertex(v3)
             surface.set_color(color); surface.add_vertex(v4)
+            if kind in ["motorway", "motorway_link", "trunk", "trunk_link", "primary", "primary_link", "secondary"] and segment_length >= 7.0:
+                var dash_len := minf(4.2, segment_length * 0.55)
+                var mid := (a + b) * 0.5
+                var half := direction * (dash_len * 0.5)
+                var line_side := Vector2(-direction.y, direction.x) * 0.085
+                var p0 := mid - half - line_side
+                var p1 := mid + half - line_side
+                var p2 := mid + half + line_side
+                var p3 := mid - half + line_side
+                _add_surface_quad(markings, Vector3(p0.x, _terrain_height(p0.x, p0.y) + 0.49, p0.y), Vector3(p1.x, _terrain_height(p1.x, p1.y) + 0.49, p1.y), Vector3(p2.x, _terrain_height(p2.x, p2.y) + 0.49, p2.y), Vector3(p3.x, _terrain_height(p3.x, p3.y) + 0.49, p3.y), Color(0.88, 0.88, 0.82))
     surface.generate_normals()
     var road_mesh := MeshInstance3D.new()
     road_mesh.mesh = surface.commit()
@@ -321,7 +336,15 @@ func _build_geo_roads() -> void:
     road_material.roughness = 0.96
     road_mesh.material_override = road_material
     add_child(road_mesh)
-
+    markings.generate_normals()
+    var marking_mesh := MeshInstance3D.new()
+    marking_mesh.mesh = markings.commit()
+    var marking_material := StandardMaterial3D.new()
+    marking_material.vertex_color_use_as_albedo = true
+    marking_material.cull_mode = BaseMaterial3D.CULL_DISABLED
+    marking_material.roughness = 0.82
+    marking_mesh.material_override = marking_material
+    add_child(marking_mesh)
 func _add_surface_quad(surface: SurfaceTool, a: Vector3, b: Vector3, c: Vector3, d: Vector3, color: Color) -> void:
     surface.set_color(color); surface.add_vertex(a)
     surface.set_color(color); surface.add_vertex(b)
