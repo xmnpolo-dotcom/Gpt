@@ -615,11 +615,14 @@ func _build_geo_villages() -> void:
             roofs.begin(Mesh.PRIMITIVE_TRIANGLES)
             var windows := SurfaceTool.new()
             windows.begin(Mesh.PRIMITIVE_TRIANGLES)
-            batches[cell_key] = {"walls": walls, "roofs": roofs, "windows": windows}
+            var details := SurfaceTool.new()
+            details.begin(Mesh.PRIMITIVE_TRIANGLES)
+            batches[cell_key] = {"walls": walls, "roofs": roofs, "windows": windows, "details": details}
         var batch: Dictionary = batches[cell_key]
         var wall_surface: SurfaceTool = batch["walls"]
         var roof_surface: SurfaceTool = batch["roofs"]
         var window_surface: SurfaceTool = batch["windows"]
+        var detail_surface: SurfaceTool = batch["details"]
         var footprint_data: Array = building.get("footprint", [])
         var polygon := PackedVector2Array()
         if footprint_data.size() >= 3:
@@ -685,7 +688,35 @@ func _build_geo_villages() -> void:
                         var wr := Vector3(right_2d.x, wy - 0.52, right_2d.y)
                         var wt_r := Vector3(right_2d.x, wy + 0.52, right_2d.y)
                         var wt_l := Vector3(left_2d.x, wy + 0.52, left_2d.y)
-                        _add_surface_quad(window_surface, wl, wr, wt_r, wt_l, Color(0.10, 0.20, 0.27))
+                        _add_surface_quad(window_surface, wl, wr, wt_r, wt_l, Color(0.055, 0.13, 0.20))
+                        # Marcos, vierteaguas y parteluz: el hueco deja de parecer un pegote plano.
+                        var frame_color := Color(0.80, 0.77, 0.68) if kind in ["house", "detached", "residential"] else Color(0.25, 0.27, 0.28)
+                        var frame_offset := normal * 0.105
+                        var frame_left := left_2d + frame_offset
+                        var frame_right := right_2d + frame_offset
+                        var frame_half := 0.075
+                        var frame_bl := Vector3(frame_left.x, wy - 0.60, frame_left.y)
+                        var frame_br := Vector3(frame_right.x, wy - 0.60, frame_right.y)
+                        var frame_tr := Vector3(frame_right.x, wy + 0.60, frame_right.y)
+                        var frame_tl := Vector3(frame_left.x, wy + 0.60, frame_left.y)
+                        _add_surface_quad(detail_surface, frame_bl, frame_br, Vector3(frame_br.x, wy - 0.52, frame_br.z), Vector3(frame_bl.x, wy - 0.52, frame_bl.z), frame_color)
+                        _add_surface_quad(detail_surface, Vector3(frame_tl.x, wy + 0.52, frame_tl.z), Vector3(frame_tr.x, wy + 0.52, frame_tr.z), frame_tr, frame_tl, frame_color)
+                        var left_inner := frame_left + direction * frame_half
+                        var right_inner := frame_right - direction * frame_half
+                        _add_surface_quad(detail_surface, frame_bl, Vector3(left_inner.x, wy - 0.52, left_inner.y), Vector3(left_inner.x, wy + 0.52, left_inner.y), frame_tl, frame_color)
+                        _add_surface_quad(detail_surface, Vector3(right_inner.x, wy - 0.52, right_inner.y), frame_br, frame_tr, Vector3(right_inner.x, wy + 0.52, right_inner.y), frame_color)
+                        var mullion_left := window_center - direction * 0.035 + normal * 0.12
+                        var mullion_right := window_center + direction * 0.035 + normal * 0.12
+                        _add_surface_quad(detail_surface, Vector3(mullion_left.x, wy - 0.5, mullion_left.y), Vector3(mullion_right.x, wy - 0.5, mullion_right.y), Vector3(mullion_right.x, wy + 0.5, mullion_right.y), Vector3(mullion_left.x, wy + 0.5, mullion_left.y), frame_color.darkened(0.16))
+        # Zócalo de piedra y cornisa superior en cada fachada.
+        var trim_color := wall_color.darkened(0.17)
+        for edge_index in range(polygon.size()):
+            var trim_a: Vector2 = polygon[edge_index]
+            var trim_b: Vector2 = polygon[(edge_index + 1) % polygon.size()]
+            if trim_a.distance_to(trim_b) < 1.0:
+                continue
+            _add_surface_quad(detail_surface, Vector3(trim_a.x, ground + 0.34, trim_a.y), Vector3(trim_b.x, ground + 0.34, trim_b.y), Vector3(trim_b.x, ground + 0.50, trim_b.y), Vector3(trim_a.x, ground + 0.50, trim_a.y), trim_color)
+            _add_surface_quad(detail_surface, Vector3(trim_a.x, ground + building_height - 0.24, trim_a.y), Vector3(trim_b.x, ground + building_height - 0.24, trim_b.y), Vector3(trim_b.x, ground + building_height - 0.08, trim_b.y), Vector3(trim_a.x, ground + building_height - 0.08, trim_a.y), wall_color.lightened(0.10))
         var roof_shape := str(building.get("roof_shape", "flat")).to_lower()
         var roof_height_raw := str(building.get("roof_height", ""))
         var roof_height := 0.0
@@ -760,6 +791,18 @@ func _build_geo_villages() -> void:
             window_material.cull_mode = BaseMaterial3D.CULL_DISABLED
             window_mesh_instance.material_override = window_material
             add_child(window_mesh_instance)
+
+        var detail_data: Mesh = detail_surface.commit()
+        if detail_data != null and detail_data.get_surface_count() > 0:
+            var detail_mesh_instance := MeshInstance3D.new()
+            detail_mesh_instance.mesh = detail_data
+            var detail_material := StandardMaterial3D.new()
+            detail_material.vertex_color_use_as_albedo = true
+            detail_material.roughness = 0.68
+            detail_material.metallic = 0.12
+            detail_material.cull_mode = BaseMaterial3D.CULL_DISABLED
+            detail_mesh_instance.material_override = detail_material
+            add_child(detail_mesh_instance)
 func _build_geo_trees() -> void:
     if route_points.size() < 2:
         return
