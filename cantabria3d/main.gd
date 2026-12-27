@@ -947,6 +947,11 @@ func _build_geo_trees() -> void:
         leaves_instance.multimesh = leaves_mm
         var leaves_material := StandardMaterial3D.new()
         leaves_material.vertex_color_use_as_albedo = true
+        if ResourceLoader.exists("res://cantabria_leaves.png"):
+            leaves_material.albedo_texture = load("res://cantabria_leaves.png")
+            leaves_material.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA_SCISSOR
+            leaves_material.alpha_scissor_threshold = 0.32
+            leaves_material.texture_filter = BaseMaterial3D.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS
         leaves_material.roughness = 1.0
         leaves_material.cull_mode = BaseMaterial3D.CULL_DISABLED
         leaves_instance.material_override = leaves_material
