@@ -20,9 +20,18 @@ var speed_label: Label
 var sensor_button: Button
 var current_place := "Los Corrales de Buelna"
 var rng := RandomNumberGenerator.new()
+var geo_data: Dictionary = {}
+var use_geo_map := false
+var route_points: Array = []
+var route_distances: Array = []
+var route_length := 0.0
+var route_progress := 0.0
+var route_cursor := 0
+var lane_offset := 0.0
 
 func _ready() -> void:
     rng.seed = 4172026
+    _load_geo_map()
     _build_environment()
     _build_terrain()
     _build_road()
@@ -32,7 +41,57 @@ func _ready() -> void:
     _build_camera()
     _build_ui()
 
+func _load_geo_map() -> void:
+    var map_path := "res://map_data.json"
+    if not FileAccess.file_exists(map_path):
+        push_warning("No se encontró map_data.json; se usará el escenario de prueba.")
+        return
+    var parsed = JSON.parse_string(FileAccess.get_file_as_string(map_path))
+    if typeof(parsed) != TYPE_DICTIONARY or not parsed.has("grid") or not parsed.has("roads") or not parsed.has("route"):
+        push_warning("map_data.json no tiene la estructura esperada.")
+        return
+    geo_data = parsed
+    route_points = geo_data.get("route", [])
+    route_distances.clear()
+    route_length = 0.0
+    for i in range(route_points.size()):
+        if i > 0:
+            route_length += _route_point(i - 1).distance_to(_route_point(i))
+        route_distances.append(route_length)
+    use_geo_map = route_points.size() >= 2 and route_length > 100.0
+    print("Mapa real de Cantabria cargado. Carreteras: ", geo_data.get("roads", []).size(), " Ruta: ", int(route_length), " m)
+
+func _route_point(index: int) -> Vector2:
+    var p: Array = route_points[index]
+    return Vector2(float(p[0]), float(p[1]))
+
+func _height_from_grid(x: float, z: float) -> float:
+    var bounds: Array = geo_data["bounds"]
+    var grid: Dictionary = geo_data["grid"]
+    var width := int(grid["width"])
+    var height := int(grid["height"])
+    var values: Array = grid["elevations"]
+    var min_x := float(bounds[0])
+    var min_z := float(bounds[1])
+    var max_x := float(bounds[2])
+    var max_z := float(bounds[3])
+    var gx := clampf((x - min_x) / maxf(max_x - min_x, 0.001) * float(width - 1), 0.0, float(width - 1))
+    var gz := clampf((z - min_z) / maxf(max_z - min_z, 0.001) * float(height - 1), 0.0, float(height - 1))
+    var x0 := int(floor(gx))
+    var z0 := int(floor(gz))
+    var x1 := mini(x0 + 1, width - 1)
+    var z1 := mini(z0 + 1, height - 1)
+    var fx := gx - float(x0)
+    var fz := gz - float(z0)
+    var h00 := float(values[z0 * width + x0])
+    var h10 := float(values[z0 * width + x1])
+    var h01 := float(values[z1 * width + x0])
+    var h11 := float(values[z1 * width + x1])
+    return lerpf(lerpf(h00, h10, fx), lerpf(h01, h11, fx), fz)
+
 func _terrain_height(x: float, z: float) -> float:
+    if use_geo_map:
+        return _height_from_grid(x, z)
     return sin(x * 0.018) * 4.0 + sin(z * 0.013) * 7.0 + sin((x + z) * 0.009) * 9.0
 
 func _road_x(z: float) -> float:
