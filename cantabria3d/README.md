@@ -10,7 +10,7 @@ Proyecto Godot 4.3 para Android ARM64, separado de MIA.
 - Recorrido desde Santander por Solares, Peña Cabarga, Cabárceno, Torrelavega, Polanco y Los Corrales.
 
 ## Objetivo de tamaño
-La cuadrícula de imágenes de 4K, empaquetada para GPU con compresión ETC2/ASTC y mipmaps, está dimensionada para acercar la instalación a 2 GB mediante contenido cartográfico real. El tamaño final se medirá en el APK exportado; no se considera logrado hasta comprobar el archivo generado.
+La cuadrícula de imágenes de 4K se empaqueta como recursos importados de Godot (ETC2/ASTC), evitando arrastrar duplicados y archivos de desarrollo al APK. map_data.json se incluye expresamente porque el juego lo lee como archivo de datos. El tamaño final se medirá en el APK exportado; no se considera logrado hasta comprobar el archivo generado.
 
 ## Correcciones técnicas incluidas
 - Mallado de terreno alineado con el paso de muestreo.

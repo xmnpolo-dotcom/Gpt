@@ -124,6 +124,11 @@ jobs:
           test -x "$ANDROID_HOME/platform-tools/adb"
           test -x "$ANDROID_HOME/build-tools/34.0.0/apksigner"
 
+      - name: Verify resource-only Android export preset
+        run: |
+          grep -F 'export_filter="all_resources"' cantabria3d/export_presets.cfg
+          grep -F 'include_filter="map_data.json"' cantabria3d/export_presets.cfg
+
       - name: Import and validate project
         working-directory: cantabria3d
         run: |
