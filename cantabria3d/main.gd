@@ -50,8 +50,11 @@ var sun_light: DirectionalLight3D
 func _ready() -> void:
     rng.seed = 4172026
     _load_geo_map()
+    get_viewport().msaa_3d = Viewport.MSAA_4X
+    get_viewport().screen_space_aa = Viewport.SCREEN_SPACE_AA_FXAA
     _build_environment()
     _build_terrain()
+    _build_geo_landcover()
     _build_road()
     _build_villages()
     _build_trees()
@@ -175,11 +178,22 @@ func _road_x(z: float) -> float:
 
 func _build_environment() -> void:
     var env := Environment.new()
-    env.background_mode = Environment.BG_COLOR
-    env.background_color = Color(0.52, 0.72, 0.86)
-    env.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
-    env.ambient_light_color = Color(0.78, 0.82, 0.86)
-    env.ambient_light_energy = 0.75
+    env.background_mode = Environment.BG_SKY
+    var sky := Sky.new()
+    var sky_material := ProceduralSkyMaterial.new()
+    sky_material.sky_top_color = Color(0.10, 0.28, 0.48)
+    sky_material.sky_horizon_color = Color(0.55, 0.72, 0.82)
+    sky_material.ground_bottom_color = Color(0.12, 0.16, 0.12)
+    sky_material.ground_horizon_color = Color(0.47, 0.59, 0.48)
+    sky_material.sun_angle_max = 18.0
+    sky.sky_material = sky_material
+    env.sky = sky
+    env.ambient_light_source = Environment.AMBIENT_SOURCE_SKY
+    env.ambient_light_energy = 0.78
+    env.tonemap_mode = Environment.TONE_MAPPER_FILMIC
+    env.fog_enabled = true
+    env.fog_light_color = Color(0.62, 0.72, 0.73)
+    env.fog_density = 0.00035
     var world_env := WorldEnvironment.new()
     world_env.environment = env
     add_child(world_env)
@@ -226,6 +240,56 @@ func _build_terrain() -> void:
     terrain.material_override = material
     add_child(terrain)
 
+func _build_geo_landcover() -> void:
+    if not use_geo_map:
+        return
+    var surface := SurfaceTool.new()
+    surface.begin(Mesh.PRIMITIVE_TRIANGLES)
+    var polygon_count := 0
+    for item in geo_data.get("landcover", []):
+        var raw_points: Array = item.get("points", [])
+        if raw_points.size() < 3:
+            continue
+        var polygon := PackedVector2Array()
+        for point in raw_points:
+            polygon.append(Vector2(float(point[0]), float(point[1])))
+        var triangles := Geometry2D.triangulate_polygon(polygon)
+        if triangles.is_empty():
+            continue
+        var kind := str(item.get("kind", "grass"))
+        var color := Color(0.24, 0.38, 0.20)
+        if kind in ["forest", "wood"]:
+            color = Color(0.13, 0.28, 0.13)
+        elif kind in ["wetland", "scrub"]:
+            color = Color(0.22, 0.34, 0.20)
+        elif kind in ["farmland", "orchard", "vineyard"]:
+            color = Color(0.39, 0.43, 0.23)
+        elif kind in ["industrial", "commercial", "retail"]:
+            color = Color(0.38, 0.39, 0.36)
+        elif kind == "water":
+            color = Color(0.12, 0.31, 0.43)
+        elif kind in ["residential", "recreation_ground", "meadow", "grass", "grassland"]:
+            color = Color(0.28, 0.43, 0.23)
+        for tri_index in range(0, triangles.size(), 3):
+            var p0: Vector2 = polygon[triangles[tri_index]]
+            var p1: Vector2 = polygon[triangles[tri_index + 1]]
+            var p2: Vector2 = polygon[triangles[tri_index + 2]]
+            surface.set_color(color); surface.add_vertex(Vector3(p0.x, _terrain_height(p0.x, p0.y) + 0.19, p0.y))
+            surface.set_color(color); surface.add_vertex(Vector3(p1.x, _terrain_height(p1.x, p1.y) + 0.19, p1.y))
+            surface.set_color(color); surface.add_vertex(Vector3(p2.x, _terrain_height(p2.x, p2.y) + 0.19, p2.y))
+        polygon_count += 1
+    if polygon_count == 0:
+        return
+    surface.generate_normals()
+    var land_mesh := MeshInstance3D.new()
+    land_mesh.mesh = surface.commit()
+    var land_material := StandardMaterial3D.new()
+    land_material.vertex_color_use_as_albedo = true
+    land_material.cull_mode = BaseMaterial3D.CULL_DISABLED
+    land_material.roughness = 1.0
+    land_mesh.material_override = land_material
+    land_mesh.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+    add_child(land_mesh)
 func _build_road() -> void:
     if use_geo_map:
         _build_geo_roads()
