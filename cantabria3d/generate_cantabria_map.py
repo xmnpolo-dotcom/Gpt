@@ -448,6 +448,42 @@ def generate_surface_textures(output_dir: Path):
     needle.save(output_dir / "cantabria_needle.png", optimize=True)
     print("Texturas PBR y velocímetro generados: asfalto, adoquín, enfoscado, teja y HUD.")
 
+def generate_route_minimap(output_dir: Path, route):
+    """Draw a compact route overview with the seven requested Cantabria stops."""
+    output_dir.mkdir(parents=True, exist_ok=True)
+    image = Image.new("RGBA", (256, 256), (7, 16, 25, 238))
+    from PIL import ImageDraw, ImageFont
+    draw = ImageDraw.Draw(image)
+    draw.rounded_rectangle((3, 3, 252, 252), radius=25, fill=(8, 20, 31, 235), outline=(91, 131, 150, 255), width=4)
+    min_x, min_z = to_local(MIN_LAT, MIN_LON)
+    max_x, max_z = to_local(MAX_LAT, MAX_LON)
+    def pixel(point):
+        x, z = point
+        px = 18 + (x - min_x) / max(max_x - min_x, 1.0) * 220
+        py = 238 - (z - min_z) / max(max_z - min_z, 1.0) * 220
+        return int(px), int(py)
+    # Cartographic coordinate grid, softly visible behind the route.
+    for step in range(1, 5):
+        x = 18 + step * 44
+        y = 18 + step * 44
+        draw.line((x, 18, x, 238), fill=(42, 66, 79, 120), width=1)
+        draw.line((18, y, 238, y), fill=(42, 66, 79, 120), width=1)
+    route_pixels = [pixel(p) for p in route]
+    if len(route_pixels) >= 2:
+        draw.line(route_pixels, fill=(24, 195, 220, 255), width=5, joint="curve")
+        draw.line(route_pixels, fill=(160, 247, 249, 220), width=1, joint="curve")
+    font = ImageFont.load_default()
+    for index, (name, lat, lon) in enumerate(STOPS):
+        px, py = pixel(to_local(lat, lon))
+        color = (245, 180, 61, 255) if index == 0 else (238, 246, 245, 255)
+        draw.ellipse((px - 5, py - 5, px + 5, py + 5), fill=color, outline=(8, 22, 30, 255), width=2)
+        short = ["Corrales", "Torrelavega", "Polanco", "Santander", "Solares", "Cabarga", "Cabárceno"][index]
+        label_y = py + 7 if py < 196 else py - 17
+        draw.text((max(10, min(px + 7, 176)), label_y), short, font=font, fill=(213, 230, 238, 255))
+    draw.text((19, 12), "N", font=font, fill=(238, 245, 247, 255))
+    draw.polygon([(24, 30), (19, 43), (29, 43)], fill=(248, 83, 66, 255))
+    image.save(output_dir / "cantabria_minimap.png", optimize=True)
+
 def main():
     out = Path(__file__).resolve().parent / "map_data.json"
     roads, buildings, landcover = overpass_roads_and_buildings()
@@ -475,6 +511,7 @@ def main():
     pnoa_path = output_dir / "pnoa_cantabria.jpg"
     has_pnoa = download_pnoa_orthophoto(pnoa_path)
     pnoa_patches = download_pnoa_detail_patches(output_dir)
+    generate_route_minimap(output_dir, route)
     min_x, min_z = to_local(MIN_LAT, MIN_LON)
     max_x, max_z = to_local(MAX_LAT, MAX_LON)
     data = {
