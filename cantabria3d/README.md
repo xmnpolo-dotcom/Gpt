@@ -37,3 +37,10 @@ La generación de mapa existente todavía cubre el rectángulo central de Cantab
 
 ## Compilación
 El workflow Build VitaVehicle Cantabria APK genera un APK Android ARM64 de depuración y lo publica como artefacto de GitHub Actions. El APK base sigue siendo independiente de los paquetes grandes de contenido.
+
+## Licencias y atribución
+- Ortofotografía PNOA: datos del CNIG/IGN; reconocer su origen y propiedad conforme a CC BY 4.0.
+- Datos de carreteras y edificios: OpenStreetMap contributors, ODbL 1.0; mostrar atribución legible en el mapa y en los créditos.
+- Vehículos iniciales: modelos GLB CC0 1.0 de Mint.
+
+[Plan de paquetes del mundo](MAP_CONTENT_PLAN.md) · [Catálogo de vehículos](vehicles/README.md)

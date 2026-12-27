@@ -1427,11 +1427,11 @@ func _update_vehicle_transmission(throttle: bool, delta: float) -> void:
         current_gear = 1
         return
     current_gear = clampi(current_gear, 1, ratios.size())
-    if not throttle or shift_cooldown > 0.0:
+    if shift_cooldown > 0.0:
         return
     var rpm := _vehicle_current_rpm()
     var redline := float(current_vehicle.get("rpm_redline", 6500.0))
-    if rpm >= redline * 0.91 and current_gear < ratios.size():
+    if throttle and rpm >= redline * 0.91 and current_gear < ratios.size():
         current_gear += 1
         shift_cooldown = 0.28
     elif rpm <= redline * 0.37 and current_gear > 1 and absf(speed) > 3.0:
