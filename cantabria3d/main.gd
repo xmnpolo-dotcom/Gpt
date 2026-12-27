@@ -101,7 +101,7 @@ func _ready() -> void:
     _build_geo_orthophoto_patches()
     await get_tree().process_frame
     _set_loading_progress(52.0, "Generando zonas verdes y agua...")
-    _build_geo_landcover()
+    await _build_geo_landcover()
     await get_tree().process_frame
     _set_loading_progress(62.0, "Trazando carreteras, calles y aceras...")
     _build_road()
@@ -214,7 +214,7 @@ func _set_loading_progress(value: float, message: String) -> void:
     var remaining := 0.0
     if progress > 0.5 and progress < 100.0:
         remaining = elapsed * (100.0 - progress) / progress
-    loading_status.text = "%s\\nTranscurrido: %s  ·  Restante aprox.: %s" % [message, _format_loading_time(elapsed), _format_loading_time(remaining)]
+    loading_status.text = "%s\nTranscurrido: %s  ·  Restante aprox.: %s" % [message, _format_loading_time(elapsed), _format_loading_time(remaining)]
 
 func _format_loading_time(seconds: float) -> String:
     var total := maxi(0, int(ceil(seconds)))
@@ -529,55 +529,95 @@ func _update_geo_orthophoto_streaming(force: bool = false) -> void:
 func _build_geo_landcover() -> void:
     if not use_geo_map:
         return
-    if ResourceLoader.exists("res://pnoa_cantabria.jpg"):
+    # La ortofoto PNOA ya contiene los usos del suelo. No reconstruir encima
+    # una segunda malla gigante si esa textura está incluida en el APK.
+    if FileAccess.file_exists("res://pnoa_cantabria.jpg") or ResourceLoader.exists("res://pnoa_cantabria.jpg"):
         return
-    var surface := SurfaceTool.new()
-    surface.begin(Mesh.PRIMITIVE_TRIANGLES)
-    var polygon_count := 0
-    for item in geo_data.get("landcover", []):
-        var raw_points: Array = item.get("points", [])
-        if raw_points.size() < 3:
-            continue
-        var polygon := PackedVector2Array()
-        for point in raw_points:
-            polygon.append(Vector2(float(point[0]), float(point[1])))
-        var triangles := Geometry2D.triangulate_polygon(polygon)
-        if triangles.is_empty():
-            continue
-        var kind := str(item.get("kind", "grass"))
-        var color := Color(0.24, 0.38, 0.20)
-        if kind in ["forest", "wood"]:
-            color = Color(0.13, 0.28, 0.13)
-        elif kind in ["wetland", "scrub"]:
-            color = Color(0.22, 0.34, 0.20)
-        elif kind in ["farmland", "orchard", "vineyard"]:
-            color = Color(0.39, 0.43, 0.23)
-        elif kind in ["industrial", "commercial", "retail"]:
-            color = Color(0.38, 0.39, 0.36)
-        elif kind == "water":
-            color = Color(0.12, 0.31, 0.43)
-        elif kind in ["residential", "recreation_ground", "meadow", "grass", "grassland"]:
-            color = Color(0.28, 0.43, 0.23)
-        for tri_index in range(0, triangles.size(), 3):
-            var p0: Vector2 = polygon[triangles[tri_index]]
-            var p1: Vector2 = polygon[triangles[tri_index + 1]]
-            var p2: Vector2 = polygon[triangles[tri_index + 2]]
-            surface.set_color(color); surface.add_vertex(Vector3(p0.x, _terrain_height(p0.x, p0.y) + 0.19, p0.y))
-            surface.set_color(color); surface.add_vertex(Vector3(p1.x, _terrain_height(p1.x, p1.y) + 0.19, p1.y))
-            surface.set_color(color); surface.add_vertex(Vector3(p2.x, _terrain_height(p2.x, p2.y) + 0.19, p2.y))
-        polygon_count += 1
-    if polygon_count == 0:
+
+    var items: Array = geo_data.get("landcover", [])
+    if items.is_empty():
         return
-    surface.generate_normals()
-    var land_mesh := MeshInstance3D.new()
-    land_mesh.mesh = surface.commit()
+
     var land_material := StandardMaterial3D.new()
     land_material.vertex_color_use_as_albedo = true
     land_material.cull_mode = BaseMaterial3D.CULL_DISABLED
     land_material.roughness = 1.0
-    land_mesh.material_override = land_material
+
+    var surface := SurfaceTool.new()
+    surface.begin(Mesh.PRIMITIVE_TRIANGLES)
+    var polygons_in_batch := 0
+    var total := items.size()
+
+    for item_index in range(total):
+        var raw_item = items[item_index]
+        if typeof(raw_item) == TYPE_DICTIONARY:
+            var item: Dictionary = raw_item
+            var raw_points: Array = item.get("points", [])
+            if raw_points.size() >= 3:
+                # Simplificar los contornos más largos: basta para pintar
+                # manchas de bosque, pradera y agua y evita triangulaciones enormes.
+                var stride := maxi(1, int(ceil(float(raw_points.size()) / 180.0)))
+                var polygon := PackedVector2Array()
+                for point_index in range(0, raw_points.size(), stride):
+                    var point = raw_points[point_index]
+                    polygon.append(Vector2(float(point[0]), float(point[1])))
+
+                if polygon.size() >= 3:
+                    var triangles := Geometry2D.triangulate_polygon(polygon)
+                    if not triangles.is_empty():
+                        var kind := str(item.get("kind", "grass"))
+                        var color := Color(0.24, 0.38, 0.20)
+                        if kind in ["forest", "wood"]:
+                            color = Color(0.13, 0.28, 0.13)
+                        elif kind in ["wetland", "scrub"]:
+                            color = Color(0.22, 0.34, 0.20)
+                        elif kind in ["farmland", "orchard", "vineyard"]:
+                            color = Color(0.39, 0.43, 0.23)
+                        elif kind in ["industrial", "commercial", "retail"]:
+                            color = Color(0.38, 0.39, 0.36)
+                        elif kind == "water":
+                            color = Color(0.12, 0.31, 0.43)
+                        elif kind in ["residential", "recreation_ground", "meadow", "grass", "grassland"]:
+                            color = Color(0.28, 0.43, 0.23)
+
+                        for tri_index in range(0, triangles.size(), 3):
+                            var p0: Vector2 = polygon[triangles[tri_index]]
+                            var p1: Vector2 = polygon[triangles[tri_index + 1]]
+                            var p2: Vector2 = polygon[triangles[tri_index + 2]]
+                            surface.set_color(color)
+                            surface.add_vertex(Vector3(p0.x, _terrain_height(p0.x, p0.y) + 0.19, p0.y))
+                            surface.set_color(color)
+                            surface.add_vertex(Vector3(p1.x, _terrain_height(p1.x, p1.y) + 0.19, p1.y))
+                            surface.set_color(color)
+                            surface.add_vertex(Vector3(p2.x, _terrain_height(p2.x, p2.y) + 0.19, p2.y))
+                        polygons_in_batch += 1
+
+        # No acumular toda la cartografía en una sola operación bloqueante.
+        if (item_index + 1) % 18 == 0 or item_index == total - 1:
+            if polygons_in_batch > 0:
+                _commit_geo_landcover_batch(surface, land_material)
+                surface = SurfaceTool.new()
+                surface.begin(Mesh.PRIMITIVE_TRIANGLES)
+                polygons_in_batch = 0
+
+            var stage_progress := 52.0 + 9.0 * float(item_index + 1) / float(total)
+            _set_loading_progress(
+                stage_progress,
+                "Generando zonas verdes y agua (%d/%d)..." % [item_index + 1, total]
+            )
+            await get_tree().process_frame
+
+func _commit_geo_landcover_batch(surface: SurfaceTool, material: StandardMaterial3D) -> void:
+    surface.generate_normals()
+    var mesh_data: ArrayMesh = surface.commit()
+    if mesh_data == null:
+        return
+    var land_mesh := MeshInstance3D.new()
+    land_mesh.mesh = mesh_data
+    land_mesh.material_override = material
     land_mesh.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
     add_child(land_mesh)
+
 func _build_road() -> void:
     if use_geo_map:
         _build_geo_roads()
