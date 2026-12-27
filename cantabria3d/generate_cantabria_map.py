@@ -21,6 +21,7 @@ import socket
 import urllib.parse
 import urllib.request
 from pathlib import Path
+from concurrent.futures import ThreadPoolExecutor, as_completed
 
 MIN_LAT, MAX_LAT = 43.205, 43.535
 MIN_LON, MAX_LON = -4.225, -3.615
@@ -296,13 +297,14 @@ def download_pnoa_orthophoto(output_path: Path) -> bool:
     print(f"Mosaico aéreo PNOA guardado: {output_path} ({output_path.stat().st_size / 1024 / 1024:.1f} MB)")
     return True
 def download_pnoa_detail_patches(output_dir: Path):
-    """Download sharper 2.2 km PNOA patches around the requested towns."""
+    """Download sharper 2.2 km PNOA patches concurrently around the requested towns."""
     output_dir.mkdir(parents=True, exist_ok=True)
     patches = []
     patch_size_m = 2200.0
     half = patch_size_m * 0.5
     endpoint = "https://www.ign.es/wms-inspire/pnoa-ma"
-    for index, (name, lat, lon) in enumerate(STOPS):
+
+    def fetch_one(index: int, name: str, lat: float, lon: float):
         center_x, center_y = _web_mercator(lat, lon)
         params = urllib.parse.urlencode({
             "SERVICE": "WMS", "REQUEST": "GetMap", "VERSION": "1.3.0",
@@ -312,36 +314,47 @@ def download_pnoa_detail_patches(output_dir: Path):
             "WIDTH": "2048", "HEIGHT": "2048", "FORMAT": "image/jpeg",
         })
         url = endpoint + "?" + params
-        image = None
         last_error = None
-        for attempt in range(4):
+        for attempt in range(3):
             try:
                 req = urllib.request.Request(url, headers={"User-Agent": USER_AGENT, "Accept": "image/jpeg"})
-                with urllib.request.urlopen(req, timeout=180) as response:
+                with urllib.request.urlopen(req, timeout=75) as response:
                     raw = response.read()
                 image = Image.open(BytesIO(raw)).convert("RGB")
                 if image.size != (2048, 2048):
                     image = image.resize((2048, 2048), Image.Resampling.LANCZOS)
-                break
+                filename = f"pnoa_detalle_{index}.jpg"
+                image_path = output_dir / filename
+                image.save(image_path, format="JPEG", quality=90, optimize=True, progressive=True)
+                return {
+                    "name": name,
+                    "center": list(to_local(lat, lon)),
+                    "size": [patch_size_m, patch_size_m],
+                    "file": filename,
+                }
             except Exception as exc:
                 last_error = exc
-                wait = 5 * (attempt + 1)
-                print(f"PNOA detalle {name}: reintento en {wait}s ({exc})")
-                time.sleep(wait)
-        if image is None:
-            print(f"AVISO: no se pudo descargar la ortofoto detallada de {name}: {last_error}")
-            continue
-        filename = f"pnoa_detalle_{index}.jpg"
-        image_path = output_dir / filename
-        image.save(image_path, format="JPEG", quality=90, optimize=True, progressive=True)
-        patches.append({
-            "name": name,
-            "center": list(to_local(lat, lon)),
-            "size": [patch_size_m, patch_size_m],
-            "file": filename,
-        })
-        print(f"PNOA alta resolución: {name} ({image_path.stat().st_size / 1024:.0f} KB).")
+                if attempt < 2:
+                    wait = 4 * (attempt + 1)
+                    print(f"PNOA detalle {name}: reintento {attempt + 2}/3 en {wait}s ({exc})")
+                    time.sleep(wait)
+        print(f"AVISO: no se pudo descargar la ortofoto detallada de {name}: {last_error}")
+        return None
+
+    with ThreadPoolExecutor(max_workers=4) as executor:
+        futures = {
+            executor.submit(fetch_one, index, name, lat, lon): (index, name)
+            for index, (name, lat, lon) in enumerate(STOPS)
+        }
+        for future in as_completed(futures):
+            patch = future.result()
+            if patch is not None:
+                patches.append(patch)
+                print(f"PNOA alta resolución: {patch['name']} descargada.")
+    patches.sort(key=lambda patch: next(i for i, stop in enumerate(STOPS) if stop[0] == patch["name"]))
+    print(f"Ortofotos PNOA de detalle descargadas: {len(patches)}/{len(STOPS)}.")
     return patches
+
 def main():
     out = Path(__file__).resolve().parent / "map_data.json"
     roads, buildings, landcover = overpass_roads_and_buildings()
