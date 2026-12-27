@@ -453,6 +453,9 @@ func _build_geo_roads() -> void:
     curbs.begin(Mesh.PRIMITIVE_TRIANGLES)
     var paving_joints := SurfaceTool.new()
     paving_joints.begin(Mesh.PRIMITIVE_TRIANGLES)
+    var guardrails := SurfaceTool.new()
+    guardrails.begin(Mesh.PRIMITIVE_TRIANGLES)
+    var guardrail_posts: Array[Vector3] = []
     for road in geo_data.get("roads", []):
         var points: Array = road.get("points", [])
         if points.size() < 2:
@@ -537,6 +540,18 @@ func _build_geo_roads() -> void:
                         var j3 := j0 + direction * 0.055
                         _add_surface_quad(paving_joints, Vector3(j0.x, _terrain_height(j0.x, j0.y) + 0.47, j0.y), Vector3(j1.x, _terrain_height(j1.x, j1.y) + 0.47, j1.y), Vector3(j2.x, _terrain_height(j2.x, j2.y) + 0.47, j2.y), Vector3(j3.x, _terrain_height(j3.x, j3.y) + 0.47, j3.y), Color(0.29, 0.30, 0.29))
                         joint_distance += joint_step
+            # Quitamiedos metálicos en carreteras principales y secundarias.
+            if kind in ["trunk", "primary", "secondary"] and segment_length >= 18.0:
+                for side_sign in [-1.0, 1.0]:
+                    var rail_side := side * side_sign
+                    var rail_a := a + rail_side * (half_width + 1.05)
+                    var rail_b := b + rail_side * (half_width + 1.05)
+                    _add_surface_quad(guardrails, Vector3(rail_a.x, _terrain_height(rail_a.x, rail_a.y) + 0.91, rail_a.y), Vector3(rail_b.x, _terrain_height(rail_b.x, rail_b.y) + 0.91, rail_b.y), Vector3(rail_b.x, _terrain_height(rail_b.x, rail_b.y) + 1.03, rail_b.y), Vector3(rail_a.x, _terrain_height(rail_a.x, rail_a.y) + 1.03, rail_a.y), Color(0.55, 0.59, 0.61))
+                    var post_count := int(segment_length / 14.0)
+                    for post_index in range(1, post_count):
+                        var post_t := float(post_index) / float(post_count)
+                        var post_point := a.lerp(b, post_t) + rail_side * (half_width + 1.05)
+                        guardrail_posts.append(Vector3(post_point.x, _terrain_height(post_point.x, post_point.y) + 0.42, post_point.y))
     surface.generate_normals()
     var road_mesh := MeshInstance3D.new()
     road_mesh.mesh = surface.commit()
@@ -553,6 +568,29 @@ func _build_geo_roads() -> void:
     _commit_colored_surface(sidewalks, 0.95, "res://cantabria_paving.png")
     _commit_colored_surface(curbs, 0.84)
     _commit_colored_surface(paving_joints, 0.92)
+    _commit_colored_surface(guardrails, 0.28)
+    if not guardrail_posts.is_empty():
+        var post_multimesh := MultiMesh.new()
+        post_multimesh.transform_format = MultiMesh.TRANSFORM_3D
+        var post_mesh := CylinderMesh.new()
+        post_mesh.top_radius = 0.045
+        post_mesh.bottom_radius = 0.07
+        post_mesh.height = 0.86
+        post_mesh.radial_segments = 8
+        post_multimesh.mesh = post_mesh
+        post_multimesh.instance_count = guardrail_posts.size()
+        for i in range(guardrail_posts.size()):
+            post_multimesh.set_instance_transform(i, Transform3D(Basis.IDENTITY, guardrail_posts[i]))
+        var post_instance := MultiMeshInstance3D.new()
+        post_instance.multimesh = post_multimesh
+        var post_material := StandardMaterial3D.new()
+        post_material.albedo_color = Color(0.43, 0.47, 0.49)
+        post_material.metallic = 0.78
+        post_material.roughness = 0.28
+        post_instance.material_override = post_material
+        var map_bounds: Array = geo_data.get("bounds", [-30000.0, -20000.0, 30000.0, 20000.0])
+        post_instance.custom_aabb = AABB(Vector3(float(map_bounds[0]) - 200.0, -30.0, float(map_bounds[1]) - 200.0), Vector3(float(map_bounds[2]) - float(map_bounds[0]) + 400.0, 500.0, float(map_bounds[3]) - float(map_bounds[1]) + 400.0))
+        add_child(post_instance)
 
 func _commit_colored_surface(surface: SurfaceTool, roughness_value: float, texture_path: String = "") -> void:
     surface.generate_normals()
@@ -875,6 +913,8 @@ func _build_geo_trees() -> void:
     trunk_material.vertex_color_use_as_albedo = true
     trunk_material.roughness = 1.0
     trunk_instance.material_override = trunk_material
+    var vegetation_bounds: Array = geo_data.get("bounds", [-30000.0, -20000.0, 30000.0, 20000.0])
+    trunk_instance.custom_aabb = AABB(Vector3(float(vegetation_bounds[0]) - 250.0, -20.0, float(vegetation_bounds[1]) - 250.0), Vector3(float(vegetation_bounds[2]) - float(vegetation_bounds[0]) + 500.0, 500.0, float(vegetation_bounds[3]) - float(vegetation_bounds[1]) + 500.0))
     add_child(trunk_instance)
     if not positions.is_empty():
         var leaves_mm := MultiMesh.new()
@@ -908,6 +948,7 @@ func _build_geo_trees() -> void:
         leaves_material.roughness = 1.0
         leaves_material.cull_mode = BaseMaterial3D.CULL_DISABLED
         leaves_instance.material_override = leaves_material
+        leaves_instance.custom_aabb = AABB(Vector3(float(vegetation_bounds[0]) - 250.0, -20.0, float(vegetation_bounds[1]) - 250.0), Vector3(float(vegetation_bounds[2]) - float(vegetation_bounds[0]) + 500.0, 500.0, float(vegetation_bounds[3]) - float(vegetation_bounds[1]) + 500.0))
         add_child(leaves_instance)
     if not pines.is_empty():
         var pine_mm := MultiMesh.new()
@@ -934,6 +975,7 @@ func _build_geo_trees() -> void:
         pine_material.vertex_color_use_as_albedo = true
         pine_material.roughness = 1.0
         pine_instance.material_override = pine_material
+        pine_instance.custom_aabb = AABB(Vector3(float(vegetation_bounds[0]) - 250.0, -20.0, float(vegetation_bounds[1]) - 250.0), Vector3(float(vegetation_bounds[2]) - float(vegetation_bounds[0]) + 500.0, 500.0, float(vegetation_bounds[3]) - float(vegetation_bounds[1]) + 500.0))
         add_child(pine_instance)
 func _nearest_geo_place(position: Vector3) -> String:
     var best_name := "Cantabria"
@@ -1338,6 +1380,7 @@ func _build_ui() -> void:
     gear_label.add_theme_font_size_override("font_size", 16)
     gear_label.add_theme_color_override("font_color", Color(1.0, 0.88, 0.22))
     hud_root.add_child(gear_label)
+    hud_root.move_child(speed_label, hud_root.get_child_count() - 1)
     respawn_button = _make_button(hud_root, "REAPARECER", false, 26.0, 112.0, 210.0, 168.0)
     respawn_button.pressed.connect(_respawn_vehicle)
     sensor_button = _make_button(hud_root, "GIRO OFF", true, -206.0, 18.0, -94.0, 74.0)
@@ -1480,7 +1523,13 @@ func _respawn_vehicle() -> void:
     crash_timer = 0.0
     handbrake_pressed = false
     status_label.text = current_place + " · REAPARECIDO"
-    speed_label.text = "0 km/h"
+    speed_label.text = "0"
+    if rpm_label != null:
+        rpm_label.text = "RPM 0850"
+    if gear_label != null:
+        gear_label.text = "N"
+    if speed_needle != null:
+        speed_needle.rotation = deg_to_rad(-135.0)
     if follow_camera != null:
         var yaw := car.rotation.y
         follow_camera.position = car.position + Vector3(-sin(yaw) * 10.0, 5.0, -cos(yaw) * 10.0)
