@@ -1,0 +1,44 @@
+name: Build VitaVehicle Cantabria APK
+
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - 'cantabria3d/**'
+      - '.github/workflows/build-cantabria3d-apk.yml'
+
+permissions:
+  contents: read
+
+jobs:
+  export-android:
+    runs-on: ubuntu-latest
+    container:
+      image: barichello/godot-ci:4.3.0
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+      - name: Prepare Android debug keystore
+        working-directory: cantabria3d
+        run: |
+          mkdir -p "$HOME/.android"
+          if [ ! -f "$HOME/.android/debug.keystore" ]; then
+            keytool -genkeypair -v -keystore "$HOME/.android/debug.keystore" -storepass android -alias androiddebugkey -keypass android -keyalg RSA -keysize 2048 -validity 10000 -dname "CN=Android Debug,O=Android,C=US"
+          fi
+      - name: Import and validate project
+        working-directory: cantabria3d
+        run: |
+          mkdir -p build
+          godot --headless --editor --path . --quit
+      - name: Export Android ARM64 APK
+        working-directory: cantabria3d
+        run: |
+          godot --headless --path . --export-debug "Android" build/VitaVehicle-Cantabria.apk
+          test -s build/VitaVehicle-Cantabria.apk
+      - name: Upload APK artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: VitaVehicle-Cantabria-APK
+          path: cantabria3d/build/VitaVehicle-Cantabria.apk
+          if-no-files-found: error
+          retention-days: 30
