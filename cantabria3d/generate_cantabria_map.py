@@ -3,13 +3,16 @@
 
 Sources:
 - OpenStreetMap contributors (ODbL): roads and building footprints.
-- Copernicus DEM GLO-90 via Open-Meteo Elevation API: terrain heights.
+- SRTM 1-arc-second HGT tiles via the public Tilezen/AWS Terrain Tiles dataset: terrain heights.
 - OSRM demo routing service: drivable route based on OpenStreetMap.
 """
 from __future__ import annotations
 
 import json
 import math
+import gzip
+from array import array
+import sys
 import time
 import urllib.error
 import socket
@@ -20,7 +23,7 @@ from pathlib import Path
 MIN_LAT, MAX_LAT = 43.205, 43.535
 MIN_LON, MAX_LON = -4.225, -3.615
 ORIGIN_LAT, ORIGIN_LON = 43.37, -3.92
-GRID_W, GRID_H = 64, 48
+GRID_W, GRID_H = 128, 96
 USER_AGENT = "VitaVehicle-Cantabria/0.2 (OpenStreetMap/Copernicus map build)"
 
 STOPS = [
@@ -147,28 +150,75 @@ def fetch_osrm_route():
     print(f"OSRM: ruta real de {len(route)} puntos, {routes[0]['distance'] / 1000:.1f} km.")
     return route, routes[0]["distance"]
 
+def download_srtm_tile(tile_lat: int, tile_lon: int):
+    ns = "N" if tile_lat >= 0 else "S"
+    ew = "E" if tile_lon >= 0 else "W"
+    folder = f"{ns}{abs(tile_lat):02d}"
+    filename = f"{ns}{abs(tile_lat):02d}{ew}{abs(tile_lon):03d}"
+    url = f"https://elevation-tiles-prod.s3.amazonaws.com/skadi/{folder}/{filename}.hgt.gz"
+    last_error = None
+    for attempt in range(5):
+        try:
+            req = urllib.request.Request(url, headers={"User-Agent": USER_AGENT})
+            with urllib.request.urlopen(req, timeout=180) as response:
+                compressed = response.read()
+            raw = gzip.decompress(compressed)
+            values = array("h")
+            values.frombytes(raw)
+            if sys.byteorder == "little":
+                values.byteswap()
+            side = math.isqrt(len(values))
+            if side * side != len(values) or side < 1201:
+                raise RuntimeError(f"Tamaño HGT inesperado para {filename}: {len(values)} muestras")
+            print(f"SRTM {filename}: {side} x {side} muestras descargadas.")
+            return values, side
+        except Exception as exc:
+            last_error = exc
+            if attempt == 4:
+                raise
+            wait = 5 * (attempt + 1)
+            print(f"No se pudo descargar {filename}; reintento en {wait}s: {exc}")
+            time.sleep(wait)
+    raise RuntimeError(f"No se pudo descargar la tesela {filename}: {last_error}")
+
+def srtm_height(lat: float, lon: float, tiles: dict) -> float:
+    tile_lat = math.floor(lat)
+    tile_lon = math.floor(lon)
+    values, side = tiles[(tile_lat, tile_lon)]
+    intervals = side - 1
+    row = min(max((tile_lat + 1.0 - lat) * intervals, 0.0), float(intervals))
+    col = min(max((lon - tile_lon) * intervals, 0.0), float(intervals))
+    r0 = int(math.floor(row))
+    c0 = int(math.floor(col))
+    r1 = min(r0 + 1, intervals)
+    c1 = min(c0 + 1, intervals)
+    fr = row - r0
+    fc = col - c0
+    raw_samples = [
+        values[r0 * side + c0],
+        values[r0 * side + c1],
+        values[r1 * side + c0],
+        values[r1 * side + c1],
+    ]
+    samples = [0.0 if value == -32768 else float(value) for value in raw_samples]
+    top = samples[0] * (1.0 - fc) + samples[1] * fc
+    bottom = samples[2] * (1.0 - fc) + samples[3] * fc
+    return max(0.0, top * (1.0 - fr) + bottom * fr)
+
 def fetch_elevation_grid():
-    coords = []
-    for row in range(GRID_H):
-        lat = MIN_LAT + (MAX_LAT - MIN_LAT) * row / (GRID_H - 1)
-        for col in range(GRID_W):
-            lon = MIN_LON + (MAX_LON - MIN_LON) * col / (GRID_W - 1)
-            coords.append((lat, lon))
-    values = []
-    for offset in range(0, len(coords), 100):
-        batch = coords[offset:offset + 100]
-        query = urllib.parse.urlencode({
-            "latitude": ",".join(f"{lat:.6f}" for lat, _ in batch),
-            "longitude": ",".join(f"{lon:.6f}" for _, lon in batch),
-        })
-        payload = request_json("https://api.open-meteo.com/v1/elevation?" + query, timeout=120)
-        chunk = payload.get("elevation")
-        if not isinstance(chunk, list) or len(chunk) != len(batch):
-            raise RuntimeError("Respuesta de elevación incompleta de Open-Meteo.")
-        values.extend(float(v) for v in chunk)
-        print(f"Elevación Copernicus: {len(values)}/{len(coords)} puntos.")
-        time.sleep(11.0)
-    return values
+    lats = [MIN_LAT + (MAX_LAT - MIN_LAT) * row / (GRID_H - 1) for row in range(GRID_H)]
+    lons = [MIN_LON + (MAX_LON - MIN_LON) * col / (GRID_W - 1) for col in range(GRID_W)]
+    tile_keys = sorted({(math.floor(lat), math.floor(lon)) for lat in lats for lon in lons})
+    tiles = {}
+    for tile_lat, tile_lon in tile_keys:
+        tiles[(tile_lat, tile_lon)] = download_srtm_tile(tile_lat, tile_lon)
+    elevations = []
+    for row, lat in enumerate(lats):
+        for lon in lons:
+            elevations.append(round(srtm_height(lat, lon, tiles), 1))
+        if row % 16 == 0 or row == GRID_H - 1:
+            print(f"Malla SRTM: {row + 1}/{GRID_H} filas procesadas.")
+    return elevations
 
 def main():
     out = Path(__file__).resolve().parent / "map_data.json"
