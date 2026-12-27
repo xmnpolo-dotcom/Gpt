@@ -26,6 +26,14 @@ jobs:
         with:
           python-version: '3.12'
 
+      - name: Restore PNOA 4K map tile cache
+        uses: actions/cache@v4
+        with:
+          path: |
+            cantabria3d/pnoa_cantabria.jpg
+            cantabria3d/pnoa_detalle_*.jpg
+          key: vitavehicle-pnoa-central-grid-4k-v1
+
       - name: Install image processing dependency
         run: python -m pip install --upgrade Pillow
 
@@ -46,7 +54,7 @@ jobs:
           assert len(data.get("grid", {}).get("elevations", [])) == data["grid"]["width"] * data["grid"]["height"], "La malla de elevación está incompleta"
           assert data.get("has_pnoa_orthophoto") and Path("cantabria3d/pnoa_cantabria.jpg").is_file(), "No se descargó la ortofoto PNOA general"
           patches = data.get("pnoa_patches", [])
-          assert len(patches) >= 5, f"Solo se descargaron {len(patches)} ortofotos de detalle; se necesitan al menos cinco"
+          assert len(patches) >= 180, f"Solo se descargaron {len(patches)} teselas PNOA 4K; se necesitan al menos 180 para el mapa completo"
           for patch in patches:
               assert (Path("cantabria3d") / patch["file"]).is_file(), f"Falta la ortofoto local {patch['file']}"
           for asset in ("cantabria_asphalt.png", "cantabria_paving.png", "cantabria_plaster.png", "cantabria_roof_tiles.png", "cantabria_gauge.png", "cantabria_needle.png", "cantabria_minimap.png", "cantabria_leaves.png"):

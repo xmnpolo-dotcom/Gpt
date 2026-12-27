@@ -298,44 +298,111 @@ def download_pnoa_orthophoto(output_path: Path) -> bool:
     mosaic.save(output_path, format="JPEG", quality=88, optimize=True, progressive=True)
     print(f"Mosaico aéreo PNOA guardado: {output_path} ({output_path.stat().st_size / 1024 / 1024:.1f} MB)")
     return True
+def fill_pnoa_nodata_with_landcover(image_path: Path, elevations, landcover, bounds):
+    """Fill only white/no-data PNOA pixels with SRTM + OSM land-cover colours."""
+    from PIL import ImageChops, ImageFilter
+
+    if not image_path.is_file():
+        return
+    min_x, min_z, max_x, max_z = [float(v) for v in bounds]
+    span_x = max(max_x - min_x, 1.0)
+    span_z = max(max_z - min_z, 1.0)
+
+    fallback = Image.new("RGB", (GRID_W, GRID_H))
+    pixels = fallback.load()
+    for row in range(GRID_H):
+        for col in range(GRID_W):
+            elevation = float(elevations[row * GRID_W + col])
+            if elevation < 2.0:
+                base = (48, 101, 126)
+            elif elevation < 100.0:
+                base = (80, 119, 61)
+            elif elevation < 300.0:
+                base = (86, 132, 67)
+            elif elevation < 600.0:
+                base = (111, 139, 77)
+            else:
+                base = (139, 145, 111)
+            variation = ((col * 37 + row * 19) % 9) - 4
+            pixels[col, row] = tuple(max(0, min(255, channel + variation)) for channel in base)
+
+    cover = Image.new("RGBA", (GRID_W, GRID_H), (0, 0, 0, 0))
+    draw = ImageDraw.Draw(cover)
+    cover_colours = {
+        "forest": (37, 83, 39, 210), "wood": (37, 83, 39, 210),
+        "wetland": (60, 104, 85, 205), "scrub": (70, 111, 53, 185),
+        "farmland": (145, 151, 77, 190), "orchard": (111, 137, 65, 195),
+        "meadow": (119, 151, 82, 190), "grass": (103, 143, 72, 185),
+        "grassland": (103, 143, 72, 185), "residential": (142, 135, 116, 145),
+        "industrial": (112, 115, 113, 185), "commercial": (128, 128, 119, 175),
+        "retail": (128, 128, 119, 175), "water": (45, 105, 139, 225),
+        "cemetery": (58, 103, 62, 200), "recreation_ground": (67, 128, 65, 190),
+    }
+    for item in landcover:
+        points = item.get("points", [])
+        if len(points) < 3:
+            continue
+        polygon = []
+        for point in points:
+            x = int(round((float(point[0]) - min_x) / span_x * (GRID_W - 1)))
+            y = int(round((max_z - float(point[1])) / span_z * (GRID_H - 1)))
+            polygon.append((x, y))
+        kind = str(item.get("kind", "grass"))
+        draw.polygon(polygon, fill=cover_colours.get(kind, (99, 135, 71, 165)))
+
+    fallback = Image.alpha_composite(fallback.convert("RGBA"), cover).convert("RGB")
+    fallback = fallback.resize((8192, 6144), Image.Resampling.LANCZOS)
+    original = Image.open(image_path).convert("RGB")
+    if original.size != fallback.size:
+        fallback = fallback.resize(original.size, Image.Resampling.LANCZOS)
+
+    red, green, blue = original.split()
+    minimum = ImageChops.darker(ImageChops.darker(red, green), blue)
+    maximum = ImageChops.lighter(ImageChops.lighter(red, green), blue)
+    chroma = ImageChops.subtract(maximum, minimum)
+    bright_mask = minimum.point(lambda value: 255 if value >= 248 else 0)
+    neutral_mask = chroma.point(lambda value: 255 if value <= 12 else 0)
+    mask = ImageChops.multiply(bright_mask, neutral_mask)
+    missing_pixels = sum(1 for value in mask.resize((512, 384)).getdata() if value > 128)
+    mask = mask.filter(ImageFilter.GaussianBlur(radius=9))
+    original.paste(fallback, (0, 0), mask)
+    original.save(image_path, format="JPEG", quality=91, optimize=True, progressive=True)
+    print(f"PNOA: huecos blancos rellenados con relieve SRTM y usos del suelo OSM (muestra de {missing_pixels} celdas).")
+
+
 def download_pnoa_detail_patches(output_dir: Path, route):
-    """Download 4K PNOA tiles along the driving route for close-up ground detail."""
+    """Download a 4K PNOA grid over the complete current Cantabria play rectangle."""
     output_dir.mkdir(parents=True, exist_ok=True)
     patches = []
-    patch_size_m = 2200.0
+    patch_size_m = 3600.0
+    spacing_m = 3200.0
     half = patch_size_m * 0.5
     endpoint = "https://www.ign.es/wms-inspire/pnoa-ma"
 
+    min_x, min_z = to_local(MIN_LAT, MIN_LON)
+    max_x, max_z = to_local(MAX_LAT, MAX_LON)
+    columns = max(2, math.ceil((max_x - min_x - patch_size_m) / spacing_m) + 1)
+    rows = max(2, math.ceil((max_z - min_z - patch_size_m) / spacing_m) + 1)
     centers = []
-    if route:
-        first_lat = ORIGIN_LAT + float(route[0][1]) / 111132.0
-        first_lon = ORIGIN_LON + float(route[0][0]) / (111320.0 * math.cos(math.radians(ORIGIN_LAT)))
-        centers.append(("Santander", first_lat, first_lon))
-        cumulative = 0.0
-        next_sample = 1100.0
-        previous = route[0]
-        for point in route[1:]:
-            segment = math.hypot(float(point[0]) - float(previous[0]), float(point[1]) - float(previous[1]))
-            cumulative += segment
-            if cumulative >= next_sample:
-                lat = ORIGIN_LAT + float(point[1]) / 111132.0
-                lon = ORIGIN_LON + float(point[0]) / (111320.0 * math.cos(math.radians(ORIGIN_LAT)))
-                centers.append((f"Ruta km {cumulative / 1000.0:.1f}", lat, lon))
-                next_sample += 1100.0
-            previous = point
-        last = route[-1]
-        lat = ORIGIN_LAT + float(last[1]) / 111132.0
-        lon = ORIGIN_LON + float(last[0]) / (111320.0 * math.cos(math.radians(ORIGIN_LAT)))
-        centers.append(("Los Corrales de Buelna", lat, lon))
+    for row in range(rows):
+        for col in range(columns):
+            cx = min_x + half + col * spacing_m
+            cz = min_z + half + row * spacing_m
+            lat = ORIGIN_LAT + cz / 111132.0
+            lon = ORIGIN_LON + cx / (111320.0 * math.cos(math.radians(ORIGIN_LAT)))
+            centers.append((f"Sector {col + 1}-{row + 1}", lat, lon, cx, cz))
+    print(f"PNOA: preparando cuadrícula de {columns} x {rows} = {len(centers)} teselas 4K.")
 
-    for name, lat, lon in STOPS:
-        local = to_local(lat, lon)
-        if all(math.hypot(local[0] - to_local(existing_lat, existing_lon)[0],
-                          local[1] - to_local(existing_lat, existing_lon)[1]) > 650.0
-               for _, existing_lat, existing_lon in centers):
-            centers.append((name, lat, lon))
+    def fetch_one(index: int, name: str, lat: float, lon: float, cx: float, cz: float):
+        filename = f"pnoa_detalle_{index:03d}.jpg"
+        image_path = output_dir / filename
+        if image_path.is_file() and image_path.stat().st_size > 100_000:
+            return {
+                "name": name, "center": [round(cx, 2), round(cz, 2)],
+                "size": [patch_size_m, patch_size_m], "file": filename,
+                "resolution_m_per_pixel": round(patch_size_m / 4096.0, 3),
+            }
 
-    def fetch_one(index: int, name: str, lat: float, lon: float):
         center_x, center_y = _web_mercator(lat, lon)
         params = urllib.parse.urlencode({
             "SERVICE": "WMS", "REQUEST": "GetMap", "VERSION": "1.3.0",
@@ -354,38 +421,36 @@ def download_pnoa_detail_patches(output_dir: Path, route):
                 image = Image.open(BytesIO(raw)).convert("RGB")
                 if image.size != (4096, 4096):
                     image = image.resize((4096, 4096), Image.Resampling.LANCZOS)
-                filename = f"pnoa_detalle_{index:03d}.jpg"
-                image_path = output_dir / filename
                 image.save(image_path, format="JPEG", quality=92, optimize=True, progressive=True)
                 return {
-                    "name": name,
-                    "center": list(to_local(lat, lon)),
-                    "size": [patch_size_m, patch_size_m],
-                    "file": filename,
+                    "name": name, "center": [round(cx, 2), round(cz, 2)],
+                    "size": [patch_size_m, patch_size_m], "file": filename,
                     "resolution_m_per_pixel": round(patch_size_m / 4096.0, 3),
                 }
             except Exception as exc:
                 last_error = exc
                 if attempt < 2:
                     wait = 5 * (attempt + 1)
-                    print(f"PNOA detalle {name}: reintento {attempt + 2}/3 en {wait}s ({exc})")
+                    print(f"PNOA tesela {name}: reintento {attempt + 2}/3 en {wait}s ({exc})")
                     time.sleep(wait)
-        print(f"AVISO: no se pudo descargar la ortofoto detallada de {name}: {last_error}")
+        print(f"AVISO: no se pudo descargar la tesela PNOA {name}: {last_error}")
         return None
 
     with ThreadPoolExecutor(max_workers=4) as executor:
         futures = {
-            executor.submit(fetch_one, index, name, lat, lon): (index, name)
-            for index, (name, lat, lon) in enumerate(centers)
+            executor.submit(fetch_one, index, name, lat, lon, cx, cz): (index, name)
+            for index, (name, lat, lon, cx, cz) in enumerate(centers)
         }
         for future in as_completed(futures):
             patch = future.result()
             if patch is not None:
                 patches.append(patch)
-                print(f"PNOA 4K: {patch['name']} descargada.")
+                if len(patches) % 12 == 0:
+                    print(f"PNOA: {len(patches)}/{len(centers)} teselas de 4K listas.")
     patches.sort(key=lambda patch: int(Path(patch["file"]).stem.rsplit("_", 1)[1]))
-    print(f"Ortofotos PNOA 4K en corredor: {len(patches)}/{len(centers)}.")
+    print(f"Ortofotos PNOA del mapa completo: {len(patches)}/{len(centers)}.")
     return patches
+
 
 def generate_surface_textures(output_dir: Path):
     """Create small seamless PBR-style textures for road, paving, plaster and roof surfaces."""
@@ -555,6 +620,9 @@ def main():
     generate_surface_textures(output_dir)
     pnoa_path = output_dir / "pnoa_cantabria.jpg"
     has_pnoa = download_pnoa_orthophoto(pnoa_path)
+    bounds = [*to_local(MIN_LAT, MIN_LON), *to_local(MAX_LAT, MAX_LON)]
+    if has_pnoa:
+        fill_pnoa_nodata_with_landcover(pnoa_path, elevations, landcover, bounds)
     pnoa_patches = download_pnoa_detail_patches(output_dir, route)
     generate_route_minimap(output_dir, route)
     min_x, min_z = to_local(MIN_LAT, MIN_LON)

@@ -2,24 +2,25 @@
 
 Proyecto Godot 4.3 para Android ARM64, separado de MIA.
 
-## Contenido cartográfico
-- Corredor de conducción por Santander, Solares, Peña Cabarga, Cabárceno, Torrelavega, Polanco y Los Corrales.
-- Ortofotografía PNOA general.
-- Parches PNOA 4K a lo largo de la ruta para acercamientos; los parches se cargan y liberan alrededor del coche.
-- Carreteras, edificios y zonas naturales de OpenStreetMap.
-- Relieve SRTM.
+## Territorio y detalle visual
+- El rectángulo cartográfico central actual se cubre con una cuadrícula de aproximadamente 192 ortofotos PNOA de 4096 × 4096.
+- Las imágenes se descargan a 0,88 m/píxel, con solape entre teselas; el proyecto las carga/libera alrededor del coche.
+- El fondo PNOA general conserva la fotografía real y rellena únicamente huecos blancos/no-data con relieve SRTM y usos de suelo OSM.
+- Carreteras y huellas de edificios de OpenStreetMap; relieve SRTM.
+- Recorrido desde Santander por Solares, Peña Cabarga, Cabárceno, Torrelavega, Polanco y Los Corrales.
+
+## Objetivo de tamaño
+La cuadrícula de imágenes de 4K, empaquetada para GPU con compresión ETC2/ASTC y mipmaps, está dimensionada para acercar la instalación a 2 GB mediante contenido cartográfico real. El tamaño final se medirá en el APK exportado; no se considera logrado hasta comprobar el archivo generado.
 
 ## Correcciones técnicas incluidas
-- Malla de terreno con muestreo de dos celdas y geometría alineada, sin dejar huecos entre triángulos.
-- Render de todas las carreteras y edificios del conjunto descargado, sin topes artificiales de 12.000/1.200 elementos.
-- Ruta y punto inicial en Santander.
+- Mallado de terreno alineado con el paso de muestreo.
+- Todas las carreteras y edificios del conjunto descargado, sin topes artificiales de 12.000/1.200 elementos.
+- Inicio en Santander.
 - Pantalla de carga con porcentaje, tiempo transcurrido y estimación restante.
-- Ortofotos de detalle en alta resolución distribuidas a lo largo de la ruta y streaming por proximidad para limitar la memoria usada.
+- Streaming por proximidad de teselas PNOA 4K para no cargar todo el mapa en memoria.
 
-## Estado real
-Este proyecto sigue en reconstrucción y aún no es la versión final de 2 GB. La zona cartográfica actual es el rectángulo central definido en el generador, no toda Cantabria. El coche principal sigue siendo provisional y faltan modelos de vehículos de calidad, tráfico, interiores, físicas avanzadas, sonido, clima, ciclo día/noche y una ampliación cartográfica de toda la comunidad. El antiguo paquete Android no incluía la fuente editable del juego, por lo que no se puede fingir una fusión directa desde ese APK.
-
-El objetivo de tamaño se alcanzará añadiendo datos cartográficos y recursos gráficos de alta resolución que mejoren el mundo, no archivos de relleno.
+## Límites
+La cobertura aún se limita al rectángulo central definido en generate_cantabria_map.py; no representa toda Cantabria. El coche principal importado es un recurso CC0 provisional; faltan más vehículos, tráfico, interiores, físicas avanzadas, sonido, clima, ciclo día/noche y expansión al conjunto de la comunidad. El antiguo APK no incluía la fuente editable original, por lo que esta rama es una reconstrucción sobre el proyecto Godot disponible, no una fusión directa del binario antiguo.
 
 ## Compilación
 El workflow Build VitaVehicle Cantabria APK genera un APK Android ARM64 de depuración y lo publica como artefacto de GitHub Actions.
