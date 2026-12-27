@@ -78,7 +78,7 @@ def overpass_roads_and_buildings():
     bbox = f"{MIN_LAT},{MIN_LON},{MAX_LAT},{MAX_LON}"
     query = (
         '[out:json][timeout:150];('
-        f'way["highway"~"^(motorway|trunk|primary|secondary|tertiary|unclassified|residential|living_street|motorway_link|trunk_link|primary_link|secondary_link|tertiary_link)$"]({bbox});'
+        f'way["highway"~"^(motorway|trunk|primary|secondary|tertiary|unclassified|residential|living_street|motorway_link|trunk_link|primary_link|secondary_link|tertiary_link|footway|pedestrian|cycleway|steps|path|track)$"]({bbox});'
         f'way["building"]({bbox});'
         f'way["landuse"~"^(forest|residential|industrial|farmland|meadow|grass|orchard|cemetery|recreation_ground|commercial|retail)$"]({bbox});'
         f'way["natural"~"^(wood|water|wetland|scrub|grassland)$"]({bbox});'
