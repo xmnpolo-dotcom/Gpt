@@ -26,8 +26,13 @@ func _ready() -> void:
     DirAccess.make_dir_recursive_absolute(ProjectSettings.globalize_path(LOCAL_DIRECTORY))
     _load_manifest()
     _scan_installed_packages()
-    packages_ready.emit()
+    # El autoload se prepara antes que la escena principal; diferimos la señal
+    # para que main.gd pueda conectarse antes del primer aviso.
+    call_deferred("_emit_packages_ready")
     _fetch_remote_manifest()
+
+func _emit_packages_ready() -> void:
+    packages_ready.emit()
 
 func _process(_delta: float) -> void:
     if _active_request == null or not is_instance_valid(_active_request):
