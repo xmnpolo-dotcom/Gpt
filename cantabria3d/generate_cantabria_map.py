@@ -167,7 +167,7 @@ def fetch_elevation_grid():
             raise RuntimeError("Respuesta de elevación incompleta de Open-Meteo.")
         values.extend(float(v) for v in chunk)
         print(f"Elevación Copernicus: {len(values)}/{len(coords)} puntos.")
-        time.sleep(2.0)
+        time.sleep(11.0)
     return values
 
 def main():
