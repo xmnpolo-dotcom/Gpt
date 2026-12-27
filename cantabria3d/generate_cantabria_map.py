@@ -12,6 +12,7 @@ import json
 import math
 import random
 import gzip
+import base64
 from array import array
 import sys
 import time
@@ -24,21 +25,34 @@ import urllib.request
 from pathlib import Path
 from concurrent.futures import ThreadPoolExecutor, as_completed
 
-MIN_LAT, MAX_LAT = 43.205, 43.535
-MIN_LON, MAX_LON = -4.225, -3.615
+# Extensión de respaldo; fetch_cantabria_boundary() la sustituye por la frontera OSM real.
+MIN_LAT, MAX_LAT = 42.735, 43.555
+MIN_LON, MAX_LON = -4.895, -3.095
 ORIGIN_LAT, ORIGIN_LON = 43.37, -3.92
-GRID_W, GRID_H = 768, 576
-USER_AGENT = "VitaVehicle-Cantabria/0.2 (OpenStreetMap/Copernicus map build)"
+GRID_W, GRID_H = 1536, 1024
+USER_AGENT = "VitaVehicle-Cantabria/0.3 (OpenStreetMap/IGN PNOA/SRTM map build)"
+CANTABRIA_RELATION_ID = 0
+BOUNDARY_RINGS = {"outer": [], "inner": []}
 
-# El recorrido comienza en Santander; el resto de paradas queda conectado en orden.
+# Ruta circular: costa oriental, Trasmiera, Besaya, costa occidental, Liébana y Campoo.
 STOPS = [
     ("Santander", 43.4620, -3.8100),
+    ("Castro Urdiales", 43.3833, -3.2160),
+    ("Laredo", 43.4100, -3.4124),
+    ("Santoña", 43.4430, -3.4577),
+    ("Noja", 43.4890, -3.5230),
+    ("Somo", 43.4565, -3.7460),
     ("Solares", 43.3880, -3.7130),
     ("Peña Cabarga", 43.3660, -3.7650),
     ("Cabárceno", 43.3530, -3.8200),
-    ("Torrelavega", 43.3500, -4.0470),
-    ("Polanco", 43.3840, -4.0160),
     ("Los Corrales de Buelna", 43.2632, -4.0674),
+    ("Torrelavega", 43.3500, -4.0470),
+    ("Santillana del Mar", 43.3890, -4.1070),
+    ("San Vicente de la Barquera", 43.3860, -4.3980),
+    ("Potes", 43.1530, -4.6200),
+    ("Reinosa", 42.9990, -4.1390),
+    ("Los Corrales de Buelna", 43.2632, -4.0674),
+    ("Santander", 43.4620, -3.8100),
 ]
 
 def request_json(url: str, data: bytes | None = None, timeout: int = 120):
@@ -70,6 +84,156 @@ def request_json(url: str, data: bytes | None = None, timeout: int = 120):
             print(f"Corte/tiempo de espera de red; reintento {attempt + 2}/6 en {wait:.0f} s: {exc}")
             time.sleep(wait)
     raise RuntimeError(f"No se pudo descargar {url}: {last_error}")
+
+
+def _same_geo_point(a, b) -> bool:
+    return abs(float(a[0]) - float(b[0])) < 1e-6 and abs(float(a[1]) - float(b[1])) < 1e-6
+
+def _join_boundary_segments(segments):
+    pending = [list(segment) for segment in segments if len(segment) >= 2]
+    rings = []
+    while pending:
+        chain = pending.pop(0)
+        while not _same_geo_point(chain[0], chain[-1]):
+            joined = False
+            for index, segment in enumerate(pending):
+                if _same_geo_point(chain[-1], segment[0]):
+                    chain.extend(segment[1:])
+                elif _same_geo_point(chain[-1], segment[-1]):
+                    chain.extend(reversed(segment[:-1]))
+                elif _same_geo_point(chain[0], segment[-1]):
+                    chain = segment[:-1] + chain
+                elif _same_geo_point(chain[0], segment[0]):
+                    chain = list(reversed(segment[1:])) + chain
+                else:
+                    continue
+                pending.pop(index)
+                joined = True
+                break
+            if not joined:
+                raise RuntimeError("No se pudo cerrar un anillo de la frontera oficial de Cantabria.")
+        if len(chain) >= 4:
+            rings.append(chain)
+    return rings
+
+def _point_in_ring(lat: float, lon: float, ring) -> bool:
+    inside = False
+    previous = len(ring) - 1
+    for current in range(len(ring)):
+        lat_a, lon_a = ring[current]
+        lat_b, lon_b = ring[previous]
+        if (lon_a > lon) != (lon_b > lon):
+            crossing_lat = (lat_b - lat_a) * (lon - lon_a) / (lon_b - lon_a + 1e-15) + lat_a
+            if lat < crossing_lat:
+                inside = not inside
+        previous = current
+    return inside
+
+def _point_in_cantabria(lat: float, lon: float) -> bool:
+    if not BOUNDARY_RINGS["outer"]:
+        return MIN_LAT <= lat <= MAX_LAT and MIN_LON <= lon <= MAX_LON
+    inside_outer = any(_point_in_ring(lat, lon, ring) for ring in BOUNDARY_RINGS["outer"])
+    inside_inner = any(_point_in_ring(lat, lon, ring) for ring in BOUNDARY_RINGS["inner"])
+    return inside_outer and not inside_inner
+
+def _to_geo(x: float, z: float) -> tuple[float, float]:
+    lat = ORIGIN_LAT + z / 111132.0
+    lon = ORIGIN_LON + x / (111320.0 * math.cos(math.radians(ORIGIN_LAT)))
+    return lat, lon
+
+def _patch_intersects_cantabria(cx: float, cz: float, half: float) -> bool:
+    if not BOUNDARY_RINGS["outer"]:
+        return True
+    for fx in (-0.8, 0.0, 0.8):
+        for fz in (-0.8, 0.0, 0.8):
+            lat, lon = _to_geo(cx + fx * half, cz + fz * half)
+            if _point_in_cantabria(lat, lon):
+                return True
+    left, right = cx - half, cx + half
+    bottom, top = cz - half, cz + half
+    for ring in BOUNDARY_RINGS["outer"]:
+        for lat, lon in ring:
+            x, z = to_local(lat, lon)
+            if left <= x <= right and bottom <= z <= top:
+                return True
+    return False
+
+def _land_mask_base64() -> str:
+    if not BOUNDARY_RINGS["outer"]:
+        return ""
+    mask = Image.new("L", (GRID_W, GRID_H), 0)
+    draw = ImageDraw.Draw(mask)
+    def pixel(lat, lon):
+        x = int(round((lon - MIN_LON) / max(MAX_LON - MIN_LON, 1e-9) * (GRID_W - 1)))
+        y = int(round((lat - MIN_LAT) / max(MAX_LAT - MIN_LAT, 1e-9) * (GRID_H - 1)))
+        return (max(0, min(GRID_W - 1, x)), max(0, min(GRID_H - 1, y)))
+    for ring in BOUNDARY_RINGS["outer"]:
+        draw.polygon([pixel(lat, lon) for lat, lon in ring], fill=255)
+    for ring in BOUNDARY_RINGS["inner"]:
+        draw.polygon([pixel(lat, lon) for lat, lon in ring], fill=0)
+    encoded = base64.b64encode(mask.tobytes()).decode("ascii")
+    print(f"Máscara del límite de Cantabria: {GRID_W} x {GRID_H} píxeles.")
+    return encoded
+
+def fetch_cantabria_boundary() -> None:
+    """Fetch the OSM administrative level-4 Cantabria multipolygon."""
+    global CANTABRIA_RELATION_ID, BOUNDARY_RINGS, MIN_LAT, MAX_LAT, MIN_LON, MAX_LON
+    query = (
+        '[out:json][timeout:90];'
+        'relation["boundary"="administrative"]["admin_level"="4"]["name"="Cantabria"];'
+        'out geom;'
+    )
+    endpoints = [
+        "https://overpass-api.de/api/interpreter",
+        "https://overpass.kumi.systems/api/interpreter",
+        "https://overpass.private.coffee/api/interpreter",
+    ]
+    last_error = None
+    for endpoint in endpoints:
+        try:
+            body = urllib.parse.urlencode({"data": query}).encode("ascii")
+            payload = request_json(endpoint, body, timeout=180)
+            matches = [
+                item for item in payload.get("elements", [])
+                if item.get("type") == "relation"
+                and item.get("tags", {}).get("name") == "Cantabria"
+                and item.get("tags", {}).get("admin_level") == "4"
+            ]
+            if not matches:
+                raise RuntimeError("Overpass no devolvió la relación administrativa de Cantabria.")
+            relation = max(matches, key=lambda item: len(item.get("members", [])))
+            rings = {"outer": [], "inner": []}
+            for role in ("outer", "inner"):
+                segments = []
+                for member in relation.get("members", []):
+                    if member.get("type") != "way" or member.get("role") != role:
+                        continue
+                    geometry = member.get("geometry", [])
+                    segment = [(float(point["lat"]), float(point["lon"])) for point in geometry]
+                    if len(segment) >= 2:
+                        segments.append(segment)
+                rings[role] = _join_boundary_segments(segments)
+                if role == "outer" and not rings[role]:
+                    raise RuntimeError("La relación de Cantabria no contiene anillos exteriores.")
+            coordinates = [point for ring in rings["outer"] for point in ring]
+            CANTABRIA_RELATION_ID = int(relation["id"])
+            BOUNDARY_RINGS = rings
+            MIN_LAT = min(point[0] for point in coordinates) - 0.004
+            MAX_LAT = max(point[0] for point in coordinates) + 0.004
+            MIN_LON = min(point[1] for point in coordinates) - 0.004
+            MAX_LON = max(point[1] for point in coordinates) + 0.004
+            for name, lat, lon in STOPS:
+                if not _point_in_cantabria(lat, lon):
+                    raise RuntimeError(f"La parada {name} no cae dentro de la frontera oficial de Cantabria.")
+            print(
+                f"Frontera OSM validada: relación {CANTABRIA_RELATION_ID}, "
+                f"{len(rings['outer'])} anillos exteriores y {len(rings['inner'])} interiores."
+            )
+            return
+        except Exception as exc:
+            last_error = exc
+            print(f"No se pudo leer la frontera en {endpoint}: {exc}")
+    raise RuntimeError(f"No se pudo validar la frontera administrativa de Cantabria: {last_error}")
 
 def to_local(lat: float, lon: float) -> tuple[float, float]:
     x = (lon - ORIGIN_LON) * 111320.0 * math.cos(math.radians(ORIGIN_LAT))
