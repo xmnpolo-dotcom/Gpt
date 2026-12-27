@@ -123,38 +123,48 @@ func _build_geo_terrain() -> void:
     var grid: Dictionary = geo_data["grid"]
     var width := int(grid["width"])
     var height := int(grid["height"])
+    var values: Array = grid["elevations"]
     var min_x := float(bounds[0])
     var min_z := float(bounds[1])
     var max_x := float(bounds[2])
     var max_z := float(bounds[3])
-    var surface := SurfaceTool.new()
-    surface.begin(Mesh.PRIMITIVE_TRIANGLES)
-    for z in range(height - 1):
-        for x in range(width - 1):
-            var x0 := lerpf(min_x, max_x, float(x) / float(width - 1))
-            var x1 := lerpf(min_x, max_x, float(x + 1) / float(width - 1))
-            var z0 := lerpf(min_z, max_z, float(z) / float(height - 1))
-            var z1 := lerpf(min_z, max_z, float(z + 1) / float(height - 1))
-            var p00 := Vector3(x0, _terrain_height(x0, z0), z0)
-            var p01 := Vector3(x0, _terrain_height(x0, z1), z1)
-            var p10 := Vector3(x1, _terrain_height(x1, z0), z0)
-            var p11 := Vector3(x1, _terrain_height(x1, z1), z1)
-            surface.set_color(_terrain_color(p00.y)); surface.add_vertex(p00)
-            surface.set_color(_terrain_color(p01.y)); surface.add_vertex(p01)
-            surface.set_color(_terrain_color(p10.y)); surface.add_vertex(p10)
-            surface.set_color(_terrain_color(p10.y)); surface.add_vertex(p10)
-            surface.set_color(_terrain_color(p01.y)); surface.add_vertex(p01)
-            surface.set_color(_terrain_color(p11.y)); surface.add_vertex(p11)
-    surface.generate_normals()
-    var terrain := MeshInstance3D.new()
-    terrain.mesh = surface.commit()
-    var material := StandardMaterial3D.new()
-    material.vertex_color_use_as_albedo = true
-    material.cull_mode = BaseMaterial3D.CULL_DISABLED
-    material.roughness = 1.0
-    terrain.material_override = material
-    add_child(terrain)
-
+    var chunk_cells := 96
+    for z_start in range(0, height - 1, chunk_cells):
+        var z_end := mini(z_start + chunk_cells, height - 1)
+        for x_start in range(0, width - 1, chunk_cells):
+            var x_end := mini(x_start + chunk_cells, width - 1)
+            var surface := SurfaceTool.new()
+            surface.begin(Mesh.PRIMITIVE_TRIANGLES)
+            for z in range(z_start, z_end):
+                for x in range(x_start, x_end):
+                    var x0 := lerpf(min_x, max_x, float(x) / float(width - 1))
+                    var x1 := lerpf(min_x, max_x, float(x + 1) / float(width - 1))
+                    var z0 := lerpf(min_z, max_z, float(z) / float(height - 1))
+                    var z1 := lerpf(min_z, max_z, float(z + 1) / float(height - 1))
+                    var h00 := float(values[z * width + x])
+                    var h10 := float(values[z * width + x + 1])
+                    var h01 := float(values[(z + 1) * width + x])
+                    var h11 := float(values[(z + 1) * width + x + 1])
+                    var p00 := Vector3(x0, h00, z0)
+                    var p01 := Vector3(x0, h01, z1)
+                    var p10 := Vector3(x1, h10, z0)
+                    var p11 := Vector3(x1, h11, z1)
+                    surface.set_color(_terrain_color(h00)); surface.add_vertex(p00)
+                    surface.set_color(_terrain_color(h01)); surface.add_vertex(p01)
+                    surface.set_color(_terrain_color(h10)); surface.add_vertex(p10)
+                    surface.set_color(_terrain_color(h10)); surface.add_vertex(p10)
+                    surface.set_color(_terrain_color(h01)); surface.add_vertex(p01)
+                    surface.set_color(_terrain_color(h11)); surface.add_vertex(p11)
+            surface.generate_normals()
+            var terrain_chunk := MeshInstance3D.new()
+            terrain_chunk.mesh = surface.commit()
+            var material := StandardMaterial3D.new()
+            material.vertex_color_use_as_albedo = true
+            material.cull_mode = BaseMaterial3D.CULL_DISABLED
+            material.roughness = 1.0
+            terrain_chunk.material_override = material
+            terrain_chunk.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+            add_child(terrain_chunk)
 func _terrain_height(x: float, z: float) -> float:
     if use_geo_map:
         return _height_from_grid(x, z)
