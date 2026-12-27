@@ -14,6 +14,8 @@ import gzip
 from array import array
 import sys
 import time
+from io import BytesIO
+from PIL import Image
 import urllib.error
 import socket
 import urllib.parse
@@ -239,6 +241,60 @@ def fetch_elevation_grid():
             print(f"Malla SRTM: {row + 1}/{GRID_H} filas procesadas.")
     return elevations
 
+def _web_mercator(lat: float, lon: float) -> tuple[float, float]:
+    radius = 6378137.0
+    x = radius * math.radians(lon)
+    lat_rad = math.radians(max(min(lat, 85.0), -85.0))
+    y = radius * math.log(math.tan(math.pi / 4.0 + lat_rad / 2.0))
+    return x, y
+
+def download_pnoa_orthophoto(output_path: Path) -> bool:
+    """Download a real PNOA aerial-image mosaic for the Cantabria play area."""
+    x_min, y_min = _web_mercator(MIN_LAT, MIN_LON)
+    x_max, y_max = _web_mercator(MAX_LAT, MAX_LON)
+    x_mid = (x_min + x_max) * 0.5
+    y_mid = (y_min + y_max) * 0.5
+    quadrants = [
+        (x_min, y_mid, x_mid, y_max, 0, 0),
+        (x_mid, y_mid, x_max, y_max, 4096, 0),
+        (x_min, y_min, x_mid, y_mid, 0, 3072),
+        (x_mid, y_min, x_max, y_mid, 4096, 3072),
+    ]
+    mosaic = Image.new("RGB", (8192, 6144), (105, 125, 100))
+    endpoint = "https://www.ign.es/wms-inspire/pnoa-ma"
+    for index, (left, bottom, right, top, dest_x, dest_y) in enumerate(quadrants, start=1):
+        params = urllib.parse.urlencode({
+            "SERVICE": "WMS", "REQUEST": "GetMap", "VERSION": "1.3.0",
+            "LAYERS": "OI.OrthoimageCoverage", "STYLES": "default",
+            "CRS": "EPSG:3857", "BBOX": f"{left:.3f},{bottom:.3f},{right:.3f},{top:.3f}",
+            "WIDTH": "4096", "HEIGHT": "3072", "FORMAT": "image/jpeg",
+        })
+        url = endpoint + "?" + params
+        last_error = None
+        image = None
+        for attempt in range(4):
+            try:
+                req = urllib.request.Request(url, headers={"User-Agent": USER_AGENT, "Accept": "image/jpeg"})
+                with urllib.request.urlopen(req, timeout=180) as response:
+                    raw = response.read()
+                image = Image.open(BytesIO(raw)).convert("RGB")
+                if image.size != (4096, 3072):
+                    image = image.resize((4096, 3072), Image.Resampling.LANCZOS)
+                break
+            except Exception as exc:
+                last_error = exc
+                wait = 5 * (attempt + 1)
+                print(f"PNOA cuadrante {index}/4 falló; reintento en {wait}s: {exc}")
+                time.sleep(wait)
+        if image is None:
+            print(f"AVISO: PNOA no disponible ({last_error}); se usará la malla de terreno sin ortofoto.")
+            return False
+        mosaic.paste(image, (dest_x, dest_y))
+        print(f"Ortofoto PNOA: cuadrante {index}/4 descargado.")
+    output_path.parent.mkdir(parents=True, exist_ok=True)
+    mosaic.save(output_path, format="JPEG", quality=88, optimize=True, progressive=True)
+    print(f"Mosaico aéreo PNOA guardado: {output_path} ({output_path.stat().st_size / 1024 / 1024:.1f} MB)")
+    return True
 def main():
     out = Path(__file__).resolve().parent / "map_data.json"
     roads, buildings, landcover = overpass_roads_and_buildings()
@@ -261,6 +317,8 @@ def main():
     if not roads:
         roads = [{"type": "primary", "name": "Ruta principal Cantabria", "points": route}]
     elevations = fetch_elevation_grid()
+    pnoa_path = Path(__file__).resolve().parent / "pnoa_cantabria.jpg"
+    has_pnoa = download_pnoa_orthophoto(pnoa_path)
     min_x, min_z = to_local(MIN_LAT, MIN_LON)
     max_x, max_z = to_local(MAX_LAT, MAX_LON)
     data = {
@@ -271,6 +329,7 @@ def main():
         "roads": roads,
         "buildings": buildings,
         "landcover": landcover,
+        "has_pnoa_orthophoto": has_pnoa,
         "route": route,
         "route_distance_m": round(route_distance, 1),
         "places": [{"name": name, "position": list(to_local(lat, lon))} for name, lat, lon in STOPS],
