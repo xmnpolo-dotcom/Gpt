@@ -26,6 +26,9 @@ jobs:
         with:
           python-version: '3.12'
 
+      - name: Install image processing dependency
+        run: python -m pip install --upgrade Pillow
+
       - name: Generate real Cantabria roads and terrain
         run: |
           python3 cantabria3d/generate_cantabria_map.py
@@ -42,6 +45,7 @@ jobs:
           assert data["grid"]["width"] >= 700 and data["grid"]["height"] >= 500, "El relieve tiene resolución insuficiente"
           assert len(data.get("grid", {}).get("elevations", [])) == data["grid"]["width"] * data["grid"]["height"], "La malla de elevación está incompleta"
           print(f"Mapa validado: {len(data['roads'])} carreteras, {len(data['buildings'])} edificios 3D, {len(data.get('landcover', []))} zonas de terreno y {len(data['route'])} puntos de ruta.")
+          print(f"Ortofoto aérea PNOA: {'integrada' if data.get('has_pnoa_orthophoto') else 'no disponible; se usa el relieve sombreado'}.")
           PY
 
       - name: Install Godot 4.3 and export templates
