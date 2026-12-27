@@ -62,22 +62,148 @@ var car_paints: Array[Color] = [
 ]
 var graphics_ultra := true
 var sun_light: DirectionalLight3D
+var loading_layer: CanvasLayer
+var loading_bar: ProgressBar
+var loading_percent: Label
+var loading_status: Label
+var loading_started_msec := 0
 
 func _ready() -> void:
     rng.seed = 4172026
-    _load_geo_map()
     get_viewport().msaa_3d = Viewport.MSAA_4X
     get_viewport().screen_space_aa = Viewport.SCREEN_SPACE_AA_FXAA
+    _create_loading_screen()
+    await get_tree().process_frame
+    _set_loading_progress(4.0, "Leyendo cartografía de Cantabria...")
+    _load_geo_map()
+    await get_tree().process_frame
+    _set_loading_progress(12.0, "Preparando iluminación y cielo...")
     _build_environment()
+    await get_tree().process_frame
+    _set_loading_progress(24.0, "Construyendo relieve y terreno...")
     _build_terrain()
+    await get_tree().process_frame
+    _set_loading_progress(43.0, "Aplicando ortofotografía aérea PNOA...")
     _build_geo_orthophoto_patches()
+    await get_tree().process_frame
+    _set_loading_progress(52.0, "Generando zonas verdes y agua...")
     _build_geo_landcover()
+    await get_tree().process_frame
+    _set_loading_progress(62.0, "Trazando carreteras, calles y aceras...")
     _build_road()
+    await get_tree().process_frame
+    _set_loading_progress(76.0, "Construyendo edificios y localidades...")
     _build_villages()
+    await get_tree().process_frame
+    _set_loading_progress(88.0, "Colocando vegetación...")
     _build_trees()
+    await get_tree().process_frame
+    _set_loading_progress(94.0, "Preparando vehículo y físicas...")
     _build_car()
     _build_camera()
+    await get_tree().process_frame
+    _set_loading_progress(98.0, "Preparando controles e interfaz...")
     _build_ui()
+    await get_tree().process_frame
+    _set_loading_progress(100.0, "Cantabria está lista. ¡A conducir!")
+    await get_tree().create_timer(0.45).timeout
+    if is_instance_valid(loading_layer):
+        loading_layer.queue_free()
+
+func _create_loading_screen() -> void:
+    loading_started_msec = Time.get_ticks_msec()
+    loading_layer = CanvasLayer.new()
+    loading_layer.layer = 100
+    add_child(loading_layer)
+
+    var backdrop := ColorRect.new()
+    backdrop.color = Color(0.012, 0.020, 0.031, 1.0)
+    backdrop.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+    loading_layer.add_child(backdrop)
+
+    var panel := PanelContainer.new()
+    panel.anchor_left = 0.5
+    panel.anchor_right = 0.5
+    panel.anchor_top = 0.5
+    panel.anchor_bottom = 0.5
+    panel.offset_left = -300.0
+    panel.offset_right = 300.0
+    panel.offset_top = -145.0
+    panel.offset_bottom = 145.0
+    var panel_style := StyleBoxFlat.new()
+    panel_style.bg_color = Color(0.025, 0.045, 0.065, 0.98)
+    panel_style.border_color = Color(0.08, 0.60, 0.78, 0.95)
+    panel_style.set_border_width_all(2)
+    panel_style.set_corner_radius_all(18)
+    panel_style.set_content_margin_all(26)
+    panel.add_theme_stylebox_override("panel", panel_style)
+    loading_layer.add_child(panel)
+
+    var column := VBoxContainer.new()
+    column.add_theme_constant_override("separation", 14)
+    panel.add_child(column)
+
+    var title := Label.new()
+    title.text = "VITAVEHICLE"
+    title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+    title.add_theme_font_size_override("font_size", 34)
+    title.add_theme_color_override("font_color", Color(0.94, 0.97, 1.0))
+    column.add_child(title)
+
+    var subtitle := Label.new()
+    subtitle.text = "CANTABRIA OPEN WORLD  ·  ULTRA"
+    subtitle.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+    subtitle.add_theme_font_size_override("font_size", 13)
+    subtitle.add_theme_color_override("font_color", Color(0.21, 0.78, 0.91))
+    column.add_child(subtitle)
+
+    loading_status = Label.new()
+    loading_status.text = "Iniciando motor gráfico..."
+    loading_status.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+    loading_status.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+    loading_status.custom_minimum_size = Vector2(0.0, 42.0)
+    loading_status.add_theme_font_size_override("font_size", 15)
+    loading_status.add_theme_color_override("font_color", Color(0.78, 0.85, 0.90))
+    column.add_child(loading_status)
+
+    loading_bar = ProgressBar.new()
+    loading_bar.min_value = 0.0
+    loading_bar.max_value = 100.0
+    loading_bar.value = 0.0
+    loading_bar.show_percentage = false
+    loading_bar.custom_minimum_size = Vector2(0.0, 18.0)
+    var bar_bg := StyleBoxFlat.new()
+    bar_bg.bg_color = Color(0.08, 0.12, 0.16)
+    bar_bg.set_corner_radius_all(9)
+    loading_bar.add_theme_stylebox_override("background", bar_bg)
+    var bar_fill := StyleBoxFlat.new()
+    bar_fill.bg_color = Color(0.06, 0.68, 0.83)
+    bar_fill.set_corner_radius_all(9)
+    loading_bar.add_theme_stylebox_override("fill", bar_fill)
+    column.add_child(loading_bar)
+
+    loading_percent = Label.new()
+    loading_percent.text = "0%"
+    loading_percent.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+    loading_percent.add_theme_font_size_override("font_size", 22)
+    loading_percent.add_theme_color_override("font_color", Color(1.0, 0.78, 0.27))
+    column.add_child(loading_percent)
+
+func _set_loading_progress(value: float, message: String) -> void:
+    if not is_instance_valid(loading_layer):
+        return
+    var progress := clampf(value, 0.0, 100.0)
+    loading_bar.value = progress
+    loading_percent.text = "%d%%" % int(round(progress))
+    var elapsed := maxf(0.0, float(Time.get_ticks_msec() - loading_started_msec) / 1000.0)
+    var remaining := 0.0
+    if progress > 0.5 and progress < 100.0:
+        remaining = elapsed * (100.0 - progress) / progress
+    loading_status.text = "%s\\nTranscurrido: %s  ·  Restante aprox.: %s" % [message, _format_loading_time(elapsed), _format_loading_time(remaining)]
+
+func _format_loading_time(seconds: float) -> String:
+    var total := maxi(0, int(ceil(seconds)))
+    return "%02d:%02d" % [int(total / 60), total % 60]
 
 func _load_geo_map() -> void:
     var map_path := "res://map_data.json"
@@ -161,29 +287,31 @@ func _build_geo_terrain() -> void:
             surface.begin(Mesh.PRIMITIVE_TRIANGLES)
             for z in range(z_start, z_end, terrain_sample_step):
                 for x in range(x_start, x_end, terrain_sample_step):
+                    var next_x := mini(x + terrain_sample_step, width - 1)
+                    var next_z := mini(z + terrain_sample_step, height - 1)
                     var x0 := lerpf(min_x, max_x, float(x) / float(width - 1))
-                    var x1 := lerpf(min_x, max_x, float(x + 1) / float(width - 1))
+                    var x1 := lerpf(min_x, max_x, float(next_x) / float(width - 1))
                     var z0 := lerpf(min_z, max_z, float(z) / float(height - 1))
-                    var z1 := lerpf(min_z, max_z, float(z + 1) / float(height - 1))
+                    var z1 := lerpf(min_z, max_z, float(next_z) / float(height - 1))
                     var h00 := float(values[z * width + x])
-                    var h10 := float(values[z * width + x + 1])
-                    var h01 := float(values[(z + 1) * width + x])
-                    var h11 := float(values[(z + 1) * width + x + 1])
+                    var h10 := float(values[z * width + next_x])
+                    var h01 := float(values[next_z * width + x])
+                    var h11 := float(values[next_z * width + next_x])
                     var p00 := Vector3(x0, h00, z0)
                     var p01 := Vector3(x0, h01, z1)
                     var p10 := Vector3(x1, h10, z0)
                     var p11 := Vector3(x1, h11, z1)
                     surface.set_uv(Vector2(float(x) / float(width - 1), 1.0 - float(z) / float(height - 1)))
                     surface.set_color(_terrain_color(h00)); surface.add_vertex(p00)
-                    surface.set_uv(Vector2(float(x) / float(width - 1), 1.0 - float(z + 1) / float(height - 1)))
+                    surface.set_uv(Vector2(float(x) / float(width - 1), 1.0 - float(next_z) / float(height - 1)))
                     surface.set_color(_terrain_color(h01)); surface.add_vertex(p01)
-                    surface.set_uv(Vector2(float(x + 1) / float(width - 1), 1.0 - float(z) / float(height - 1)))
+                    surface.set_uv(Vector2(float(next_x) / float(width - 1), 1.0 - float(z) / float(height - 1)))
                     surface.set_color(_terrain_color(h10)); surface.add_vertex(p10)
-                    surface.set_uv(Vector2(float(x + 1) / float(width - 1), 1.0 - float(z) / float(height - 1)))
+                    surface.set_uv(Vector2(float(next_x) / float(width - 1), 1.0 - float(z) / float(height - 1)))
                     surface.set_color(_terrain_color(h10)); surface.add_vertex(p10)
-                    surface.set_uv(Vector2(float(x) / float(width - 1), 1.0 - float(z + 1) / float(height - 1)))
+                    surface.set_uv(Vector2(float(x) / float(width - 1), 1.0 - float(next_z) / float(height - 1)))
                     surface.set_color(_terrain_color(h01)); surface.add_vertex(p01)
-                    surface.set_uv(Vector2(float(x + 1) / float(width - 1), 1.0 - float(z + 1) / float(height - 1)))
+                    surface.set_uv(Vector2(float(next_x) / float(width - 1), 1.0 - float(next_z) / float(height - 1)))
                     surface.set_color(_terrain_color(h11)); surface.add_vertex(p11)
             surface.generate_normals()
             var terrain_chunk := MeshInstance3D.new()
@@ -460,7 +588,7 @@ func _build_geo_roads() -> void:
     guardrails.begin(Mesh.PRIMITIVE_TRIANGLES)
     var guardrail_posts: Array[Vector3] = []
     var road_data: Array = geo_data.get("roads", [])
-    var road_count := mini(road_data.size(), 12000)
+    var road_count := road_data.size()
     for road_index in range(road_count):
         var road: Dictionary = road_data[road_index]
         var points: Array = road.get("points", [])
@@ -656,7 +784,7 @@ func _build_geo_villages() -> void:
     var batch_size := 5000.0
     var batches: Dictionary = {}
     collision_cells.clear()
-    var building_count := mini(buildings.size(), 1200)
+    var building_count := buildings.size()
     for i in range(building_count):
         var building: Dictionary = buildings[i]
         var center: Array = building.get("center", [])
@@ -878,11 +1006,11 @@ func _build_geo_trees() -> void:
         return
     var positions: Array[Vector3] = []
     var pines: Array[Vector3] = []
-    for i in range(0, route_points.size(), 8):
+    for i in range(0, route_points.size(), 2):
         var center := _route_point(i)
         for side in [-1.0, 1.0]:
             for j in range(3):
-                if positions.size() + pines.size() >= 1650:
+                if positions.size() + pines.size() >= 12000:
                     break
                 var x := center.x + rng.randf_range(36.0, 185.0) * float(side)
                 var z := center.y + rng.randf_range(-95.0, 95.0)
@@ -1304,7 +1432,7 @@ func _build_camera() -> void:
     follow_camera = Camera3D.new()
     follow_camera.current = true
     follow_camera.fov = 63.0
-    follow_camera.far = 75000.0
+    follow_camera.far = 12000.0
     follow_camera.position = car.position + Vector3(0.0, 5.0, -10.0)
     add_child(follow_camera)
     follow_camera.look_at(car.position + Vector3(0.0, 1.1, 8.0), Vector3.UP)

@@ -1,20 +1,22 @@
-# VitaVehicle – Cantabria (prototipo inicial)
+# VitaVehicle – Cantabria (fase de reconstrucción)
 
-Proyecto Godot 4 para Android, independiente de la aplicación MIA que ya existe en este repositorio.
+Proyecto Godot 4.3 para Android ARM64, separado de MIA.
 
-## Controles
-- Inclina el teléfono lateralmente para girar (sensor acelerómetro).
-- Botón Calibrar para fijar la posición neutra del móvil.
-- Botón Giro ON/OFF para activar o desactivar la inclinación.
-- GAS y FRENO táctiles.
-- En PC: W/A/S/D o flechas y controles en pantalla.
+## Qué contiene esta rama
+- Ortofotografía PNOA general y parches de detalle alrededor de las localidades del recorrido.
+- Datos OSM para carreteras, edificios y usos del suelo.
+- Relieve SRTM y ruta entre Santander, Solares, Peña Cabarga, Cabárceno, Torrelavega, Polanco y Los Corrales de Buelna.
+- Vehículo procedural provisional, controles táctiles, acelerómetro y minimapa.
+- Primera pantalla de carga con porcentaje, tiempo transcurrido y estimación de tiempo restante.
 
-## Alcance de esta primera compilación
-Incluye una escena 3D procedural con terreno ondulado, carretera de prueba, vegetación, casas, señales con los nombres de Los Corrales de Buelna, Torrelavega, Polanco, Santander, Solares, Peña Cabarga y Cabárceno, coche básico y cámara de seguimiento.
+## Correcciones de esta fase
+- Se corrige el mallado del terreno: antes se muestreaba cada dos celdas pero se dibujaba solo una, dejando huecos.
+- Se usan todas las carreteras y huellas de edificio entregadas por el generador, en vez de limitar el juego a 12.000 carreteras y 1.200 edificios.
+- La ruta generada empieza en Santander.
+- Se amplía la distribución de vegetación a lo largo de la ruta.
 
-**Aviso:** este primer prototipo todavía no contiene un mapa cartográfico real de Cantabria ni las carreteras exactas, edificios reales, tráfico, colisiones físicas completas o navegación por municipios. El paisaje y el trazado son aproximados y se generan dentro del juego. No debe confundirse con la versión final que persigue el proyecto.
+## Límites que todavía quedan
+Esta rama sigue siendo una reconstrucción/prototipo, no el juego final de 2 GB. La cobertura cartográfica actual se limita al rectángulo central definido en generate_cantabria_map.py; no equivale a toda Cantabria. El coche y varios elementos urbanos siguen siendo provisionales y falta integrar modelos 3D de calidad, tráfico, interiores, físicas avanzadas, audio y streaming por sectores. El APK anterior no incorporaba el proyecto original editable del juego, así que esta fase corrige el proyecto Godot disponible sin fingir que ya se ha fusionado el binario antiguo.
 
 ## Compilación
-El workflow Build VitaVehicle Cantabria APK compila el APK Android de 64 bits (ARM64) y lo publica como artefacto de GitHub Actions. Se puede iniciar manualmente desde la pestaña Actions del repositorio.
-
-El APK de depuración se llama VitaVehicle-Cantabria.apk.
+El workflow Build VitaVehicle Cantabria APK genera un APK Android ARM64 de depuración y lo publica como artefacto de GitHub Actions.

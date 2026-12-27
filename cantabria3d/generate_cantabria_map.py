@@ -30,14 +30,15 @@ ORIGIN_LAT, ORIGIN_LON = 43.37, -3.92
 GRID_W, GRID_H = 768, 576
 USER_AGENT = "VitaVehicle-Cantabria/0.2 (OpenStreetMap/Copernicus map build)"
 
+# El recorrido comienza en Santander; el resto de paradas queda conectado en orden.
 STOPS = [
-    ("Los Corrales de Buelna", 43.2632, -4.0674),
-    ("Torrelavega", 43.3500, -4.0470),
-    ("Polanco", 43.3840, -4.0160),
     ("Santander", 43.4620, -3.8100),
     ("Solares", 43.3880, -3.7130),
     ("Peña Cabarga", 43.3660, -3.7650),
     ("Cabárceno", 43.3530, -3.8200),
+    ("Torrelavega", 43.3500, -4.0470),
+    ("Polanco", 43.3840, -4.0160),
+    ("Los Corrales de Buelna", 43.2632, -4.0674),
 ]
 
 def request_json(url: str, data: bytes | None = None, timeout: int = 120):
