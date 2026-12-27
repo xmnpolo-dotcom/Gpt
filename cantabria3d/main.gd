@@ -217,6 +217,11 @@ func _build_environment() -> void:
     env.ambient_light_source = Environment.AMBIENT_SOURCE_SKY
     env.ambient_light_energy = 0.78
     env.tonemap_mode = Environment.TONE_MAPPER_FILMIC
+    env.glow_enabled = true
+    env.glow_intensity = 0.28
+    env.glow_bloom = 0.035
+    env.adjustment_enabled = true
+    env.adjustment_saturation = 1.08
     env.fog_enabled = true
     env.fog_light_color = Color(0.62, 0.72, 0.73)
     env.fog_density = 0.00035
@@ -489,12 +494,13 @@ func _build_geo_roads() -> void:
             var v2 := Vector3(ar.x, _terrain_height(ar.x, ar.y) + 0.36, ar.y)
             var v3 := Vector3(bl.x, _terrain_height(bl.x, bl.y) + 0.36, bl.y)
             var v4 := Vector3(br.x, _terrain_height(br.x, br.y) + 0.36, br.y)
-            surface.set_color(color); surface.add_vertex(v1)
-            surface.set_color(color); surface.add_vertex(v3)
-            surface.set_color(color); surface.add_vertex(v2)
-            surface.set_color(color); surface.add_vertex(v2)
-            surface.set_color(color); surface.add_vertex(v3)
-            surface.set_color(color); surface.add_vertex(v4)
+            var road_u := segment_length / 3.2
+            surface.set_uv(Vector2(0.0, 0.0)); surface.set_color(color); surface.add_vertex(v1)
+            surface.set_uv(Vector2(road_u, 0.0)); surface.set_color(color); surface.add_vertex(v3)
+            surface.set_uv(Vector2(0.0, 1.0)); surface.set_color(color); surface.add_vertex(v2)
+            surface.set_uv(Vector2(0.0, 1.0)); surface.set_color(color); surface.add_vertex(v2)
+            surface.set_uv(Vector2(road_u, 0.0)); surface.set_color(color); surface.add_vertex(v3)
+            surface.set_uv(Vector2(road_u, 1.0)); surface.set_color(color); surface.add_vertex(v4)
             if kind in ["motorway", "motorway_link", "trunk", "trunk_link", "primary", "primary_link", "secondary"] and segment_length >= 7.0:
                 var dash_len := minf(4.2, segment_length * 0.55)
                 var mid := (a + b) * 0.5
@@ -532,17 +538,20 @@ func _build_geo_roads() -> void:
     var road_mesh := MeshInstance3D.new()
     road_mesh.mesh = surface.commit()
     var road_material := StandardMaterial3D.new()
-    road_material.vertex_color_use_as_albedo = true
+    road_material.vertex_color_use_as_albedo = false
+    if ResourceLoader.exists("res://cantabria_asphalt.png"):
+        road_material.albedo_texture = load("res://cantabria_asphalt.png")
+    road_material.texture_filter = BaseMaterial3D.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS_ANISOTROPIC
     road_material.cull_mode = BaseMaterial3D.CULL_DISABLED
-    road_material.roughness = 0.88
+    road_material.roughness = 0.93
     road_mesh.material_override = road_material
     add_child(road_mesh)
     _commit_colored_surface(markings, 0.83)
-    _commit_colored_surface(sidewalks, 0.95)
+    _commit_colored_surface(sidewalks, 0.95, "res://cantabria_paving.png")
     _commit_colored_surface(curbs, 0.84)
     _commit_colored_surface(paving_joints, 0.92)
 
-func _commit_colored_surface(surface: SurfaceTool, roughness_value: float) -> void:
+func _commit_colored_surface(surface: SurfaceTool, roughness_value: float, texture_path: String = "") -> void:
     surface.generate_normals()
     var mesh_data: Mesh = surface.commit()
     if mesh_data == null or mesh_data.get_surface_count() == 0:
@@ -550,19 +559,26 @@ func _commit_colored_surface(surface: SurfaceTool, roughness_value: float) -> vo
     var instance := MeshInstance3D.new()
     instance.mesh = mesh_data
     var material := StandardMaterial3D.new()
-    material.vertex_color_use_as_albedo = true
+    if not texture_path.is_empty() and ResourceLoader.exists(texture_path):
+        material.albedo_texture = load(texture_path)
+        material.vertex_color_use_as_albedo = false
+        material.texture_filter = BaseMaterial3D.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS_ANISOTROPIC
+    else:
+        material.vertex_color_use_as_albedo = true
     material.cull_mode = BaseMaterial3D.CULL_DISABLED
     material.roughness = roughness_value
     instance.material_override = material
     instance.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
     add_child(instance)
 func _add_surface_quad(surface: SurfaceTool, a: Vector3, b: Vector3, c: Vector3, d: Vector3, color: Color) -> void:
-    surface.set_color(color); surface.add_vertex(a)
-    surface.set_color(color); surface.add_vertex(b)
-    surface.set_color(color); surface.add_vertex(c)
-    surface.set_color(color); surface.add_vertex(a)
-    surface.set_color(color); surface.add_vertex(c)
-    surface.set_color(color); surface.add_vertex(d)
+    var u_scale := maxf(a.distance_to(b) / 2.8, 0.02)
+    var v_scale := maxf(a.distance_to(d) / 2.8, 0.02)
+    surface.set_uv(Vector2(0.0, 0.0)); surface.set_color(color); surface.add_vertex(a)
+    surface.set_uv(Vector2(u_scale, 0.0)); surface.set_color(color); surface.add_vertex(b)
+    surface.set_uv(Vector2(u_scale, v_scale)); surface.set_color(color); surface.add_vertex(c)
+    surface.set_uv(Vector2(0.0, 0.0)); surface.set_color(color); surface.add_vertex(a)
+    surface.set_uv(Vector2(u_scale, v_scale)); surface.set_color(color); surface.add_vertex(c)
+    surface.set_uv(Vector2(0.0, v_scale)); surface.set_color(color); surface.add_vertex(d)
 
 func _osm_color(raw_value: String, fallback: Color) -> Color:
     var value := raw_value.strip_edges().to_lower()
@@ -749,9 +765,9 @@ func _build_geo_villages() -> void:
                 var p0: Vector2 = polygon[triangles[tri_index]]
                 var p1: Vector2 = polygon[triangles[tri_index + 1]]
                 var p2: Vector2 = polygon[triangles[tri_index + 2]]
-                roof_surface.set_color(roof_color); roof_surface.add_vertex(Vector3(p0.x, ground + building_height + 0.12, p0.y))
-                roof_surface.set_color(roof_color); roof_surface.add_vertex(Vector3(p1.x, ground + building_height + 0.12, p1.y))
-                roof_surface.set_color(roof_color); roof_surface.add_vertex(Vector3(p2.x, ground + building_height + 0.12, p2.y))
+                roof_surface.set_uv(Vector2(p0.x / 3.0, p0.y / 3.0)); roof_surface.set_color(roof_color); roof_surface.add_vertex(Vector3(p0.x, ground + building_height + 0.12, p0.y))
+                roof_surface.set_uv(Vector2(p1.x / 3.0, p1.y / 3.0)); roof_surface.set_color(roof_color); roof_surface.add_vertex(Vector3(p1.x, ground + building_height + 0.12, p1.y))
+                roof_surface.set_uv(Vector2(p2.x / 3.0, p2.y / 3.0)); roof_surface.set_color(roof_color); roof_surface.add_vertex(Vector3(p2.x, ground + building_height + 0.12, p2.y))
     for key in batches.keys():
         var batch: Dictionary = batches[key]
         var wall_surface: SurfaceTool = batch["walls"]
@@ -764,7 +780,10 @@ func _build_geo_villages() -> void:
             wall_mesh.mesh = wall_data
             var wall_material := StandardMaterial3D.new()
             wall_material.vertex_color_use_as_albedo = true
-            wall_material.roughness = 0.92
+            if ResourceLoader.exists("res://cantabria_plaster.png"):
+                wall_material.albedo_texture = load("res://cantabria_plaster.png")
+                wall_material.texture_filter = BaseMaterial3D.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS
+            wall_material.roughness = 0.88
             wall_material.cull_mode = BaseMaterial3D.CULL_DISABLED
             wall_mesh.material_override = wall_material
             add_child(wall_mesh)
@@ -775,7 +794,10 @@ func _build_geo_villages() -> void:
             roof_mesh_instance.mesh = roof_data
             var roof_material := StandardMaterial3D.new()
             roof_material.vertex_color_use_as_albedo = true
-            roof_material.roughness = 0.88
+            if ResourceLoader.exists("res://cantabria_roof_tiles.png"):
+                roof_material.albedo_texture = load("res://cantabria_roof_tiles.png")
+                roof_material.texture_filter = BaseMaterial3D.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS
+            roof_material.roughness = 0.84
             roof_material.cull_mode = BaseMaterial3D.CULL_DISABLED
             roof_mesh_instance.material_override = roof_material
             add_child(roof_mesh_instance)
@@ -1429,7 +1451,7 @@ func _show_garage() -> void:
 func _next_car_paint() -> void:
     car_paint_index = (car_paint_index + 1) % car_paints.size()
     if car_body != null:
-        car_body.material_override = _material(car_paints[car_paint_index])
+        car_body.material_override = _paint_material(car_paints[car_paint_index])
     menu_info.text = "Color actualizado · %d/%d" % [car_paint_index + 1, car_paints.size()]
 
 func _show_settings() -> void:
