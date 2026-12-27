@@ -33,12 +33,27 @@ STOPS = [
 ]
 
 def request_json(url: str, data: bytes | None = None, timeout: int = 120):
-    req = urllib.request.Request(
-        url, data=data,
-        headers={"User-Agent": USER_AGENT, "Accept": "application/json", "Content-Type": "application/x-www-form-urlencoded"},
-    )
-    with urllib.request.urlopen(req, timeout=timeout) as response:
-        return json.loads(response.read().decode("utf-8"))
+    headers = {"User-Agent": USER_AGENT, "Accept": "application/json"}
+    if data is not None:
+        headers["Content-Type"] = "application/x-www-form-urlencoded"
+    last_error = None
+    for attempt in range(6):
+        try:
+            req = urllib.request.Request(url, data=data, headers=headers)
+            with urllib.request.urlopen(req, timeout=timeout) as response:
+                return json.loads(response.read().decode("utf-8"))
+        except urllib.error.HTTPError as exc:
+            last_error = exc
+            if exc.code not in (429, 500, 502, 503, 504) or attempt == 5:
+                raise
+            retry_after = exc.headers.get("Retry-After")
+            try:
+                wait = float(retry_after) if retry_after else 10.0 * (2 ** attempt)
+            except ValueError:
+                wait = 10.0 * (2 ** attempt)
+            print(f"Servicio limitado ({exc.code}); reintento en {wait:.0f} s.")
+            time.sleep(wait)
+    raise RuntimeError(f"No se pudo descargar {url}: {last_error}")
 
 def to_local(lat: float, lon: float) -> tuple[float, float]:
     x = (lon - ORIGIN_LON) * 111320.0 * math.cos(math.radians(ORIGIN_LAT))
@@ -144,7 +159,7 @@ def fetch_elevation_grid():
             raise RuntimeError("Respuesta de elevación incompleta de Open-Meteo.")
         values.extend(float(v) for v in chunk)
         print(f"Elevación Copernicus: {len(values)}/{len(coords)} puntos.")
-        time.sleep(0.15)
+        time.sleep(2.0)
     return values
 
 def main():
