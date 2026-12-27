@@ -575,7 +575,61 @@ func _current_area(z: float) -> String:
         return "Peña Cabarga"
     return "Cabárceno"
 
+func _route_sample(distance: float) -> Dictionary:
+    if route_points.size() < 2:
+        return {"position": Vector2.ZERO, "direction": Vector2(0.0, 1.0)}
+    while route_cursor < route_points.size() - 2 and float(route_distances[route_cursor + 1]) < distance:
+        route_cursor += 1
+    var d0 := float(route_distances[route_cursor])
+    var d1 := float(route_distances[route_cursor + 1])
+    var t := 0.0
+    if d1 > d0:
+        t = clampf((distance - d0) / (d1 - d0), 0.0, 1.0)
+    var a := _route_point(route_cursor)
+    var b := _route_point(route_cursor + 1)
+    return {"position": a.lerp(b, t), "direction": (b - a).normalized()}
+
+func _physics_process_geo(delta: float) -> void:
+    if car == null or route_points.size() < 2:
+        return
+    var target_steer := 0.0
+    if tilt_enabled:
+        var tilt := Input.get_accelerometer().x - tilt_center
+        target_steer = -clampf(tilt / 3.5, -1.0, 1.0)
+    if left_pressed or Input.is_key_pressed(KEY_A) or Input.is_key_pressed(KEY_LEFT):
+        target_steer = -1.0
+    if right_pressed or Input.is_key_pressed(KEY_D) or Input.is_key_pressed(KEY_RIGHT):
+        target_steer = 1.0
+    steering = move_toward(steering, target_steer, delta * 4.5)
+    var gas := accelerate_pressed or Input.is_key_pressed(KEY_W) or Input.is_key_pressed(KEY_UP)
+    var brake := brake_pressed or Input.is_key_pressed(KEY_S) or Input.is_key_pressed(KEY_DOWN)
+    if gas:
+        speed = minf(speed + 10.0 * delta, MAX_SPEED)
+    else:
+        speed = maxf(speed - 2.8 * delta, 0.0)
+    if brake:
+        speed = maxf(speed - 22.0 * delta, 0.0)
+    route_progress += speed * delta
+    if route_progress >= route_length:
+        route_progress = 0.0
+        route_cursor = 0
+    var sample := _route_sample(route_progress)
+    var center: Vector2 = sample["position"]
+    var direction: Vector2 = sample["direction"]
+    var lateral := Vector2(-direction.y, direction.x)
+    lane_offset = move_toward(lane_offset, -steering * 2.5, delta * 3.0)
+    var x := center.x + lateral.x * lane_offset
+    var z := center.y + lateral.y * lane_offset
+    car.position = Vector3(x, _terrain_height(x, z) + 0.65, z)
+    car.rotation.y = atan2(direction.x, direction.y) + steering * 0.04
+    current_place = _nearest_geo_place(car.position)
+    status_label.text = current_place
+    speed_label.text = "%d km/h" % int(speed * 3.6)
+
 func _physics_process(delta: float) -> void:
+    if use_geo_map:
+        _physics_process_geo(delta)
+        return
     if car == null:
         return
     var target_steer := 0.0
@@ -611,9 +665,10 @@ func _physics_process(delta: float) -> void:
 
 func _process(delta: float) -> void:
     if follow_camera != null and car != null:
-        var desired := car.position + Vector3(0.0, 7.5, -13.0)
+        var yaw := car.rotation.y
+        var desired := car.position + Vector3(-sin(yaw) * 13.0, 7.5, -cos(yaw) * 13.0)
         follow_camera.position = follow_camera.position.lerp(desired, clampf(delta * 4.0, 0.0, 1.0))
-        follow_camera.look_at(car.position + Vector3(0.0, 1.2, 5.0), Vector3.UP)
+        follow_camera.look_at(car.position + Vector3(sin(yaw) * 18.0, 1.2, cos(yaw) * 18.0), Vector3.UP)
 
 func _material(color: Color) -> StandardMaterial3D:
     var material := StandardMaterial3D.new()
