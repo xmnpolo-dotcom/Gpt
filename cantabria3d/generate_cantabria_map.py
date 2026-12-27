@@ -77,6 +77,8 @@ def overpass_roads_and_buildings():
         '[out:json][timeout:150];('
         f'way["highway"~"^(motorway|trunk|primary|secondary|tertiary|unclassified|residential|living_street|motorway_link|trunk_link|primary_link|secondary_link|tertiary_link)$"]({bbox});'
         f'way["building"]({bbox});'
+        f'way["landuse"~"^(forest|residential|industrial|farmland|meadow|grass|orchard|cemetery|recreation_ground|commercial|retail)$"]({bbox});'
+        f'way["natural"~"^(wood|water|wetland|scrub|grassland)$"]({bbox});'
         ');out body geom;'
     )
     endpoints = [
@@ -91,7 +93,7 @@ def overpass_roads_and_buildings():
             try:
                 payload = request_json(endpoint, body, timeout=180)
                 elements = payload.get("elements", [])
-                roads, buildings = [], []
+                roads, buildings, landcover = [], [], []
                 for item in elements:
                     geometry = item.get("geometry", [])
                     if len(geometry) < 2:
@@ -134,14 +136,23 @@ def overpass_roads_and_buildings():
                                 "facade_colour": tags.get("building:colour", tags.get("building:color", "")),
                                 "facade_material": tags.get("building:material", ""),
                             })
-                print(f"OSM: {len(roads)} carreteras y {len(buildings)} edificios.")
-                return roads, buildings
+                        elif ("landuse" in tags or "natural" in tags) and len(points) >= 4 and points[0] == points[-1]:
+                            xs = [p[0] for p in points[:-1]]
+                            zs = [p[1] for p in points[:-1]]
+                            width, depth = max(xs) - min(xs), max(zs) - min(zs)
+                            if width >= 15.0 and depth >= 15.0:
+                                landcover.append({
+                                    "kind": tags.get("landuse", tags.get("natural", "grass")),
+                                    "points": [[round(px, 2), round(pz, 2)] for px, pz in points[:-1]],
+                                })
+                print(f"OSM: {len(roads)} carreteras, {len(buildings)} edificios y {len(landcover)} zonas de terreno.")
+                return roads, buildings, landcover
             except Exception as exc:
                 last_error = exc
                 print(f"Overpass {endpoint} intento {attempt + 1}: {exc}")
                 time.sleep(2 + attempt * 3)
     print(f"AVISO: Overpass no disponible ({last_error}); se conservará la ruta real de OSRM.")
-    return [], []
+    return [], [], []
 
 def fetch_osrm_route():
     coordinates = ";".join(f"{lon},{lat}" for _, lat, lon in STOPS)
@@ -230,7 +241,7 @@ def fetch_elevation_grid():
 
 def main():
     out = Path(__file__).resolve().parent / "map_data.json"
-    roads, buildings = overpass_roads_and_buildings()
+    roads, buildings, landcover = overpass_roads_and_buildings()
     route, route_distance = fetch_osrm_route()
     # Keep real OSM buildings around the actual driving corridor, not an arbitrary
     # first-N slice of Overpass IDs (which can leave the starting town empty).
@@ -259,6 +270,7 @@ def main():
         "grid": {"width": GRID_W, "height": GRID_H, "elevations": elevations},
         "roads": roads,
         "buildings": buildings,
+        "landcover": landcover,
         "route": route,
         "route_distance_m": round(route_distance, 1),
         "places": [{"name": name, "position": list(to_local(lat, lon))} for name, lat, lon in STOPS],
