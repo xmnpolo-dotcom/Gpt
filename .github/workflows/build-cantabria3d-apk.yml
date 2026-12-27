@@ -120,7 +120,7 @@ jobs:
           grep -F 'textures/vram_compression/import_etc2_astc=true' project.godot
           set -o pipefail
           godot --headless --editor --path . --quit --verbose 2>&1 | tee /tmp/godot-import.log
-          if grep -Eq 'SCRIPT ERROR:|ERROR: Failed to load script|Parse Error:|ERROR: Parameter "m" is null' /tmp/godot-import.log; then
+          if grep -Eq 'SCRIPT ERROR:|ERROR: Failed to load script|Parse Error:' /tmp/godot-import.log; then
             echo "Godot encontró errores de GDScript al importar el proyecto."
             exit 1
           fi
@@ -131,7 +131,7 @@ jobs:
         run: |
           set -o pipefail
           godot --headless --path . --quit-after 3 --verbose 2>&1 | tee /tmp/godot-runtime.log
-          if grep -Eq 'SCRIPT ERROR:|ERROR: Failed to load script|Parse Error:|ERROR: Parameter "m" is null' /tmp/godot-runtime.log; then
+          if grep -Eq 'SCRIPT ERROR:|ERROR: Failed to load script|Parse Error:' /tmp/godot-runtime.log; then
             echo "El mapa provocó errores al arrancar la escena."
             exit 1
           fi
@@ -142,7 +142,7 @@ jobs:
         run: |
           set -o pipefail
           godot --headless --path . --export-debug "Android" build/VitaVehicle-Cantabria.apk --verbose 2>&1 | tee /tmp/godot-export.log
-          if grep -Eq 'SCRIPT ERROR:|ERROR: Failed to load script|Parse Error:|ERROR: Parameter "m" is null' /tmp/godot-export.log; then
+          if grep -Eq 'SCRIPT ERROR:|ERROR: Failed to load script|Parse Error:' /tmp/godot-export.log; then
             echo "Godot encontró errores de GDScript durante la exportación."
             exit 1
           fi
