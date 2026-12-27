@@ -111,6 +111,18 @@ jobs:
             echo "Godot encontró errores de GDScript al importar el proyecto."
             exit 1
           fi
+          test -s map_data.json
+
+      - name: Verify real map loads at runtime
+        working-directory: cantabria3d
+        run: |
+          set -o pipefail
+          godot --headless --path . --quit-after 3 --verbose 2>&1 | tee /tmp/godot-runtime.log
+          if grep -Eq 'SCRIPT ERROR:|ERROR: Failed to load script|Parse Error:' /tmp/godot-runtime.log; then
+            echo "El mapa provocó errores al arrancar la escena."
+            exit 1
+          fi
+          grep -F 'Mapa real de Cantabria cargado.' /tmp/godot-runtime.log
 
       - name: Export Android ARM64 APK
         working-directory: cantabria3d
