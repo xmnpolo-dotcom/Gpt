@@ -27,7 +27,24 @@ var route_distances: Array = []
 var route_length := 0.0
 var route_progress := 0.0
 var route_cursor := 0
-var lane_offset := 0.0
+var collision_cells: Dictionary = {}
+var game_started := false
+var game_paused := false
+var crash_timer := 0.0
+var menu_overlay: Control
+var menu_title: Label
+var menu_info: Label
+var menu_buttons: VBoxContainer
+var pause_button: Button
+var car_body: MeshInstance3D
+var car_paint_index := 0
+var car_paints: Array[Color] = [
+    Color(0.06, 0.31, 0.82), Color(0.78, 0.08, 0.06),
+    Color(0.86, 0.82, 0.15), Color(0.12, 0.12, 0.14),
+    Color(0.82, 0.83, 0.83), Color(0.05, 0.48, 0.28)
+]
+var graphics_ultra := true
+var sun_light: DirectionalLight3D
 
 func _ready() -> void:
     rng.seed = 4172026
@@ -157,8 +174,10 @@ func _build_environment() -> void:
     add_child(world_env)
     var sun := DirectionalLight3D.new()
     sun.rotation_degrees = Vector3(-52.0, -32.0, 0.0)
-    sun.light_energy = 1.15
+    sun.light_energy = 1.35
     sun.shadow_enabled = true
+    sun.directional_shadow_mode = DirectionalLight3D.SHADOW_PARALLEL_4_SPLITS
+    sun_light = sun
     add_child(sun)
 
 func _build_terrain() -> void:
@@ -232,17 +251,19 @@ func _build_road() -> void:
 func _road_width(kind: String) -> float:
     match kind:
         "motorway", "motorway_link":
-            return 12.0
+            return 11.5
         "trunk", "trunk_link":
-            return 10.0
-        "primary", "primary_link":
             return 9.0
-        "secondary", "secondary_link":
+        "primary", "primary_link":
             return 7.5
-        "tertiary", "tertiary_link":
+        "secondary", "secondary_link":
             return 6.5
-        "unclassified", "residential", "living_street":
-            return 5.5
+        "tertiary", "tertiary_link":
+            return 5.8
+        "unclassified", "residential":
+            return 4.8
+        "living_street", "service":
+            return 4.0
         _:
             return 4.5
 
@@ -290,65 +311,201 @@ func _build_geo_roads() -> void:
     road_mesh.material_override = road_material
     add_child(road_mesh)
 
+func _add_surface_quad(surface: SurfaceTool, a: Vector3, b: Vector3, c: Vector3, d: Vector3, color: Color) -> void:
+    surface.set_color(color); surface.add_vertex(a)
+    surface.set_color(color); surface.add_vertex(b)
+    surface.set_color(color); surface.add_vertex(c)
+    surface.set_color(color); surface.add_vertex(a)
+    surface.set_color(color); surface.add_vertex(c)
+    surface.set_color(color); surface.add_vertex(d)
+
+func _osm_color(raw_value: String, fallback: Color) -> Color:
+    var value := raw_value.strip_edges().to_lower()
+    if value.is_empty():
+        return fallback
+    match value:
+        "red", "terracotta", "brick":
+            return Color(0.47, 0.21, 0.16)
+        "brown":
+            return Color(0.35, 0.20, 0.14)
+        "black", "charcoal", "slate":
+            return Color(0.19, 0.20, 0.21)
+        "grey", "gray":
+            return Color(0.43, 0.44, 0.43)
+        "white", "cream":
+            return Color(0.79, 0.75, 0.65)
+        "green":
+            return Color(0.24, 0.33, 0.20)
+    return Color.from_string(value, fallback)
+
 func _build_geo_villages() -> void:
     for place in geo_data.get("places", []):
         var pos: Array = place.get("position", [0.0, 0.0])
-        var x := float(pos[0])
-        var z := float(pos[1])
-        _add_direction_sign(str(place.get("name", "Localidad")), Vector3(x, _terrain_height(x, z) + 3.0, z))
+        var px := float(pos[0])
+        var pz := float(pos[1])
+        _add_direction_sign(str(place.get("name", "Localidad")), Vector3(px, _terrain_height(px, pz) + 3.0, pz))
     var buildings: Array = geo_data.get("buildings", [])
-    var count := mini(buildings.size(), 10000)
-    if count <= 0:
-        return
-    var body_mm := MultiMesh.new()
-    body_mm.transform_format = MultiMesh.TRANSFORM_3D
-    body_mm.use_colors = true
-    var cube := BoxMesh.new()
-    cube.size = Vector3.ONE
-    body_mm.mesh = cube
-    body_mm.instance_count = count
-    var roof_mm := MultiMesh.new()
-    roof_mm.transform_format = MultiMesh.TRANSFORM_3D
-    var roof_cube := BoxMesh.new()
-    roof_cube.size = Vector3.ONE
-    roof_mm.mesh = roof_cube
-    roof_mm.instance_count = count
-    for i in range(count):
+    var batch_size := 5000.0
+    var batches: Dictionary = {}
+    collision_cells.clear()
+    var building_count := mini(buildings.size(), 10000)
+    for i in range(building_count):
         var building: Dictionary = buildings[i]
         var center: Array = building.get("center", [])
         var size: Array = building.get("size", [])
         if center.size() < 2 or size.size() < 2:
-            body_mm.set_instance_transform(i, Transform3D(Basis.IDENTITY.scaled(Vector3.ZERO), Vector3.ZERO))
-            roof_mm.set_instance_transform(i, Transform3D(Basis.IDENTITY.scaled(Vector3.ZERO), Vector3.ZERO))
             continue
-        var x := float(center[0])
-        var z := float(center[1])
-        var sx := clampf(float(size[0]), 3.0, 80.0)
-        var sz := clampf(float(size[1]), 3.0, 80.0)
-        var building_height := clampf(float(building.get("height", 7.0)), 3.0, 45.0)
-        var ground := _terrain_height(x, z)
-        var transform := Transform3D(Basis.IDENTITY.scaled(Vector3(sx, building_height, sz)), Vector3(x, ground + building_height * 0.5, z))
-        body_mm.set_instance_transform(i, transform)
+        var cx := float(center[0])
+        var cz := float(center[1])
+        var sx := clampf(float(size[0]), 3.0, 100.0)
+        var sz := clampf(float(size[1]), 3.0, 100.0)
+        var cell_key := Vector2i(int(floor(cx / batch_size)), int(floor(cz / batch_size)))
+        if not collision_cells.has(cell_key):
+            collision_cells[cell_key] = []
+        collision_cells[cell_key].append({"center": Vector2(cx, cz), "half": Vector2(sx * 0.5, sz * 0.5)})
+        if not batches.has(cell_key):
+            var walls := SurfaceTool.new()
+            walls.begin(Mesh.PRIMITIVE_TRIANGLES)
+            var roofs := SurfaceTool.new()
+            roofs.begin(Mesh.PRIMITIVE_TRIANGLES)
+            var windows := SurfaceTool.new()
+            windows.begin(Mesh.PRIMITIVE_TRIANGLES)
+            batches[cell_key] = {"walls": walls, "roofs": roofs, "windows": windows}
+        var batch: Dictionary = batches[cell_key]
+        var wall_surface: SurfaceTool = batch["walls"]
+        var roof_surface: SurfaceTool = batch["roofs"]
+        var window_surface: SurfaceTool = batch["windows"]
+        var footprint_data: Array = building.get("footprint", [])
+        var polygon := PackedVector2Array()
+        if footprint_data.size() >= 3:
+            for point in footprint_data:
+                polygon.append(Vector2(float(point[0]), float(point[1])))
+        else:
+            polygon = PackedVector2Array([
+                Vector2(cx - sx * 0.5, cz - sz * 0.5),
+                Vector2(cx + sx * 0.5, cz - sz * 0.5),
+                Vector2(cx + sx * 0.5, cz + sz * 0.5),
+                Vector2(cx - sx * 0.5, cz + sz * 0.5)
+            ])
+        if polygon.size() > 2 and polygon[0].is_equal_approx(polygon[polygon.size() - 1]):
+            polygon.remove_at(polygon.size() - 1)
+        if polygon.size() < 3:
+            continue
+        var building_height := clampf(float(building.get("height", 7.0)), 3.0, 55.0)
+        var ground := _terrain_height(cx, cz)
         var kind := str(building.get("kind", "house"))
-        var tint := Color(0.69, 0.64, 0.55)
-        if kind in ["industrial", "warehouse", "commercial"]:
-            tint = Color(0.68, 0.69, 0.67)
-        elif kind in ["apartments", "hotel"]:
-            tint = Color(0.73, 0.70, 0.62)
-        body_mm.set_instance_color(i, tint)
-        roof_mm.set_instance_transform(i, Transform3D(Basis.IDENTITY.scaled(Vector3(sx + 0.15, 0.18, sz + 0.15)), Vector3(x, ground + building_height + 0.08, z)))
-    var body_instance := MultiMeshInstance3D.new()
-    body_instance.multimesh = body_mm
-    var body_material := StandardMaterial3D.new()
-    body_material.vertex_color_use_as_albedo = true
-    body_material.roughness = 0.92
-    body_instance.material_override = body_material
-    add_child(body_instance)
-    var roof_instance := MultiMeshInstance3D.new()
-    roof_instance.multimesh = roof_mm
-    roof_instance.material_override = _material(Color(0.34, 0.21, 0.16))
-    add_child(roof_instance)
-
+        var wall_color := Color(0.72, 0.68, 0.59)
+        var default_roof := Color(0.43, 0.23, 0.17)
+        if kind in ["industrial", "warehouse", "commercial", "factory"]:
+            wall_color = Color(0.57, 0.59, 0.58)
+            default_roof = Color(0.32, 0.34, 0.34)
+        elif kind in ["apartments", "hotel", "civic"]:
+            wall_color = Color(0.76, 0.73, 0.65)
+            default_roof = Color(0.38, 0.31, 0.26)
+        wall_color = _osm_color(str(building.get("facade_colour", "")), wall_color)
+        var roof_color := _osm_color(str(building.get("roof_colour", "")), default_roof)
+        for edge_index in range(polygon.size()):
+            var a2: Vector2 = polygon[edge_index]
+            var b2: Vector2 = polygon[(edge_index + 1) % polygon.size()]
+            var edge := b2 - a2
+            var edge_length := edge.length()
+            if edge_length < 0.4:
+                continue
+            var bottom_a := Vector3(a2.x, ground, a2.y)
+            var bottom_b := Vector3(b2.x, ground, b2.y)
+            var top_a := Vector3(a2.x, ground + building_height, a2.y)
+            var top_b := Vector3(b2.x, ground + building_height, b2.y)
+            _add_surface_quad(wall_surface, bottom_a, bottom_b, top_b, top_a, wall_color)
+            if edge_length >= 5.5 and building_height >= 4.0:
+                var direction := edge / edge_length
+                var normal := Vector2(-direction.y, direction.x)
+                var window_count := mini(3, int(floor(edge_length / 5.0)))
+                var levels := 1
+                var levels_raw := str(building.get("levels", ""))
+                if not levels_raw.is_empty():
+                    levels = clampi(int(round(float(levels_raw))), 1, 10)
+                else:
+                    levels = clampi(int(round(building_height / 3.0)), 1, 8)
+                for floor_index in range(levels):
+                    var wy := ground + 1.7 + float(floor_index) * 2.8
+                    if wy + 0.6 > ground + building_height - 0.25:
+                        continue
+                    for window_index in range(window_count):
+                        var t := float(window_index + 1) / float(window_count + 1)
+                        var window_center := a2.lerp(b2, t) + normal * 0.045
+                        var half_width := minf(0.52, edge_length / float(window_count + 1) * 0.22)
+                        var left_2d := window_center - direction * half_width
+                        var right_2d := window_center + direction * half_width
+                        var wl := Vector3(left_2d.x, wy - 0.52, left_2d.y)
+                        var wr := Vector3(right_2d.x, wy - 0.52, right_2d.y)
+                        var wt_r := Vector3(right_2d.x, wy + 0.52, right_2d.y)
+                        var wt_l := Vector3(left_2d.x, wy + 0.52, left_2d.y)
+                        _add_surface_quad(window_surface, wl, wr, wt_r, wt_l, Color(0.10, 0.20, 0.27))
+        var roof_shape := str(building.get("roof_shape", "flat")).to_lower()
+        var roof_height_raw := str(building.get("roof_height", ""))
+        var roof_height := 0.0
+        if not roof_height_raw.is_empty():
+            roof_height = clampf(float(roof_height_raw.replace("m", "").strip_edges()), 0.0, 12.0)
+        if roof_height <= 0.0 and roof_shape in ["gabled", "pitched", "hipped"]:
+            roof_height = clampf(minf(sx, sz) * 0.20, 0.8, 3.0)
+        var min_x := INF
+        var max_x := -INF
+        var min_z := INF
+        var max_z := -INF
+        for point in polygon:
+            min_x = minf(min_x, point.x)
+            max_x = maxf(max_x, point.x)
+            min_z = minf(min_z, point.y)
+            max_z = maxf(max_z, point.y)
+        if roof_height > 0.0 and polygon.size() == 4:
+            var ridge_y := ground + building_height + roof_height
+            if (max_x - min_x) >= (max_z - min_z):
+                var mid_z := (min_z + max_z) * 0.5
+                _add_surface_quad(roof_surface, Vector3(min_x, ground + building_height, min_z), Vector3(max_x, ground + building_height, min_z), Vector3(max_x, ridge_y, mid_z), Vector3(min_x, ridge_y, mid_z), roof_color)
+                _add_surface_quad(roof_surface, Vector3(min_x, ridge_y, mid_z), Vector3(max_x, ridge_y, mid_z), Vector3(max_x, ground + building_height, max_z), Vector3(min_x, ground + building_height, max_z), roof_color)
+            else:
+                var mid_x := (min_x + max_x) * 0.5
+                _add_surface_quad(roof_surface, Vector3(min_x, ground + building_height, min_z), Vector3(mid_x, ridge_y, min_z), Vector3(mid_x, ridge_y, max_z), Vector3(min_x, ground + building_height, max_z), roof_color)
+                _add_surface_quad(roof_surface, Vector3(mid_x, ridge_y, min_z), Vector3(max_x, ground + building_height, min_z), Vector3(max_x, ground + building_height, max_z), Vector3(mid_x, ridge_y, max_z), roof_color)
+        else:
+            var triangles := Geometry2D.triangulate_polygon(polygon)
+            for tri_index in range(0, triangles.size(), 3):
+                var p0: Vector2 = polygon[triangles[tri_index]]
+                var p1: Vector2 = polygon[triangles[tri_index + 1]]
+                var p2: Vector2 = polygon[triangles[tri_index + 2]]
+                roof_surface.set_color(roof_color); roof_surface.add_vertex(Vector3(p0.x, ground + building_height + 0.12, p0.y))
+                roof_surface.set_color(roof_color); roof_surface.add_vertex(Vector3(p1.x, ground + building_height + 0.12, p1.y))
+                roof_surface.set_color(roof_color); roof_surface.add_vertex(Vector3(p2.x, ground + building_height + 0.12, p2.y))
+    for key in batches.keys():
+        var batch: Dictionary = batches[key]
+        var wall_surface: SurfaceTool = batch["walls"]
+        var roof_surface: SurfaceTool = batch["roofs"]
+        var window_surface: SurfaceTool = batch["windows"]
+        var wall_mesh := MeshInstance3D.new()
+        wall_mesh.mesh = wall_surface.commit()
+        var wall_material := StandardMaterial3D.new()
+        wall_material.vertex_color_use_as_albedo = true
+        wall_material.roughness = 0.92
+        wall_material.cull_mode = BaseMaterial3D.CULL_DISABLED
+        wall_mesh.material_override = wall_material
+        add_child(wall_mesh)
+        var roof_mesh_instance := MeshInstance3D.new()
+        roof_mesh_instance.mesh = roof_surface.commit()
+        var roof_material := StandardMaterial3D.new()
+        roof_material.vertex_color_use_as_albedo = true
+        roof_material.roughness = 0.88
+        roof_material.cull_mode = BaseMaterial3D.CULL_DISABLED
+        roof_mesh_instance.material_override = roof_material
+        add_child(roof_mesh_instance)
+        var window_mesh_instance := MeshInstance3D.new()
+        window_mesh_instance.mesh = window_surface.commit()
+        var window_material := StandardMaterial3D.new()
+        window_material.vertex_color_use_as_albedo = true
+        window_material.roughness = 0.24
+        window_material.metallic = 0.08
+        window_material.cull_mode = BaseMaterial3D.CULL_DISABLED
+        window_mesh_instance.material_override = window_material
+        add_child(window_mesh_instance)
 func _build_geo_trees() -> void:
     if route_points.size() < 2:
         return
@@ -518,35 +675,36 @@ func _build_car() -> void:
         var sx := float(start[0])
         var sz := float(start[1])
         car.position = Vector3(sx, _terrain_height(sx, sz) + 0.65, sz)
+        var initial_sample := _route_sample(0.0)
+        var direction: Vector2 = initial_sample["direction"]
+        car.rotation.y = atan2(direction.x, direction.y)
     else:
         car.position = Vector3(_road_x(-250.0), _terrain_height(_road_x(-250.0), -250.0) + 0.65, -250.0)
     add_child(car)
-    _make_box(car, Vector3(2.0, 0.65, 4.0), Color(0.08, 0.34, 0.72), Vector3(0.0, 0.85, 0.0))
-    _make_box(car, Vector3(1.55, 0.85, 1.9), Color(0.10, 0.15, 0.20), Vector3(0.0, 1.55, -0.15))
-    _make_box(car, Vector3(1.62, 0.12, 1.0), Color(0.12, 0.42, 0.78), Vector3(0.0, 1.22, 1.15))
+    car_body = _make_box(car, Vector3(1.9, 0.68, 4.35), car_paints[car_paint_index], Vector3(0.0, 0.88, 0.0))
+    _make_box(car, Vector3(1.58, 0.92, 1.95), Color(0.10, 0.16, 0.20), Vector3(0.0, 1.62, -0.15))
+    _make_box(car, Vector3(1.67, 0.12, 1.0), Color(0.12, 0.42, 0.78), Vector3(0.0, 1.27, 1.25))
     for x_sign in [-1.0, 1.0]:
         for z_sign in [-1.0, 1.0]:
             var wheel := MeshInstance3D.new()
             var wheel_mesh := CylinderMesh.new()
-            wheel_mesh.top_radius = 0.42
-            wheel_mesh.bottom_radius = 0.42
-            wheel_mesh.height = 0.34
-            wheel_mesh.radial_segments = 16
+            wheel_mesh.top_radius = 0.44
+            wheel_mesh.bottom_radius = 0.44
+            wheel_mesh.height = 0.36
+            wheel_mesh.radial_segments = 24
             wheel.mesh = wheel_mesh
-            wheel.material_override = _material(Color(0.035, 0.035, 0.04))
-            wheel.position = Vector3(x_sign * 1.0, 0.45, z_sign * 1.25)
+            wheel.material_override = _material(Color(0.025, 0.025, 0.03))
+            wheel.position = Vector3(x_sign * 1.02, 0.46, z_sign * 1.38)
             wheel.rotation.z = PI * 0.5
             car.add_child(wheel)
-
 func _build_camera() -> void:
     follow_camera = Camera3D.new()
     follow_camera.current = true
-    follow_camera.fov = 70.0
+    follow_camera.fov = 62.0
     follow_camera.far = 75000.0
-    follow_camera.far = 75000.0
-    follow_camera.position = car.position + Vector3(0.0, 7.5, -13.0)
+    follow_camera.position = car.position + Vector3(0.0, 4.6, -8.5)
     add_child(follow_camera)
-    follow_camera.look_at(car.position + Vector3(0.0, 1.2, 5.0), Vector3.UP)
+    follow_camera.look_at(car.position + Vector3(0.0, 1.1, 8.0), Vector3.UP)
 
 func _build_ui() -> void:
     var layer := CanvasLayer.new()
@@ -661,9 +819,44 @@ func _route_sample(distance: float) -> Dictionary:
     var b := _route_point(route_cursor + 1)
     return {"position": a.lerp(b, t), "direction": (b - a).normalized()}
 
+func _nearest_route_segment(position: Vector2) -> Dictionary:
+    var best_distance := INF
+    var best_index := 0
+    var best_point := _route_point(0)
+    for i in range(route_points.size() - 1):
+        var a := _route_point(i)
+        var b := _route_point(i + 1)
+        var ab := b - a
+        var denominator := maxf(ab.length_squared(), 0.001)
+        var t := clampf((position - a).dot(ab) / denominator, 0.0, 1.0)
+        var nearest := a + ab * t
+        var distance := position.distance_to(nearest)
+        if distance < best_distance:
+            best_distance = distance
+            best_index = i
+            best_point = nearest
+    return {"distance": best_distance, "index": best_index, "point": best_point}
+
+func _collides_with_building(position: Vector3) -> bool:
+    var cell_size := 5000.0
+    var cell_x := int(floor(position.x / cell_size))
+    var cell_z := int(floor(position.z / cell_size))
+    for dx in range(-1, 2):
+        for dz in range(-1, 2):
+            var key := Vector2i(cell_x + dx, cell_z + dz)
+            var entries: Array = collision_cells.get(key, [])
+            for entry in entries:
+                var center: Vector2 = entry["center"]
+                var half: Vector2 = entry["half"]
+                if absf(position.x - center.x) <= half.x + 0.95 and absf(position.z - center.y) <= half.y + 2.1:
+                    return true
+    return false
+
 func _physics_process_geo(delta: float) -> void:
-    if car == null or route_points.size() < 2:
+    if car == null or not game_started or game_paused:
         return
+    if crash_timer > 0.0:
+        crash_timer = maxf(crash_timer - delta, 0.0)
     var target_steer := 0.0
     if tilt_enabled:
         target_steer = _read_tilt_steering()
@@ -671,33 +864,47 @@ func _physics_process_geo(delta: float) -> void:
         target_steer = -1.0
     if right_pressed or Input.is_key_pressed(KEY_D) or Input.is_key_pressed(KEY_RIGHT):
         target_steer = 1.0
-    steering = move_toward(steering, target_steer, delta * 4.5)
+    steering = move_toward(steering, target_steer, delta * 5.5)
     var gas := accelerate_pressed or Input.is_key_pressed(KEY_W) or Input.is_key_pressed(KEY_UP)
     var brake := brake_pressed or Input.is_key_pressed(KEY_S) or Input.is_key_pressed(KEY_DOWN)
     if gas:
-        speed = minf(speed + 10.0 * delta, MAX_SPEED)
+        speed = minf(speed + 9.5 * delta, MAX_SPEED)
     else:
-        speed = maxf(speed - 2.8 * delta, 0.0)
+        speed = maxf(speed - 1.7 * delta, 0.0)
     if brake:
-        speed = maxf(speed - 22.0 * delta, 0.0)
-    route_progress += speed * delta
-    if route_progress >= route_length:
-        route_progress = 0.0
-        route_cursor = 0
-    var sample := _route_sample(route_progress)
-    var center: Vector2 = sample["position"]
-    var direction: Vector2 = sample["direction"]
-    var lateral := Vector2(-direction.y, direction.x)
-    lane_offset = move_toward(lane_offset, -steering * 2.5, delta * 3.0)
-    var x := center.x + lateral.x * lane_offset
-    var z := center.y + lateral.y * lane_offset
-    car.position = Vector3(x, _terrain_height(x, z) + 0.65, z)
-    car.rotation.y = atan2(direction.x, direction.y) + steering * 0.04
+        speed = maxf(speed - 20.0 * delta, 0.0)
+    # La dirección depende del jugador y de la velocidad: nunca se fuerza a seguir la ruta.
+    if speed > 0.15:
+        var turn_rate := 1.15 * clampf(speed / MAX_SPEED, 0.0, 1.0)
+        car.rotation.y += steering * turn_rate * delta
+    var forward := Vector3(sin(car.rotation.y), 0.0, cos(car.rotation.y))
+    var next_position := car.position + forward * speed * delta
+    next_position.y = _terrain_height(next_position.x, next_position.z) + 0.65
+    if _collides_with_building(next_position):
+        speed = 0.0
+        crash_timer = 1.6
+        status_label.text = "¡CHOQUE! Edificio"
+        speed_label.text = "0 km/h"
+        return
+    car.position = next_position
+    var route_info := _nearest_route_segment(Vector2(car.position.x, car.position.z))
+    route_cursor = int(route_info["index"])
+    var road_distance := float(route_info["distance"])
+    if road_distance > 20.0:
+        speed = move_toward(speed, 0.0, delta * 7.5)
+    elif road_distance > 11.0:
+        speed = move_toward(speed, minf(speed, 12.0), delta * 2.0)
     current_place = _nearest_geo_place(car.position)
-    status_label.text = current_place
+    if crash_timer > 0.0:
+        status_label.text = "¡CHOQUE!"
+    elif road_distance > 20.0:
+        status_label.text = current_place + " · Fuera de carretera"
+    else:
+        status_label.text = current_place
     speed_label.text = "%d km/h" % int(speed * 3.6)
-
 func _physics_process(delta: float) -> void:
+    if not game_started or game_paused:
+        return
     if use_geo_map:
         _physics_process_geo(delta)
         return
@@ -735,9 +942,9 @@ func _physics_process(delta: float) -> void:
 func _process(delta: float) -> void:
     if follow_camera != null and car != null:
         var yaw := car.rotation.y
-        var desired := car.position + Vector3(-sin(yaw) * 13.0, 7.5, -cos(yaw) * 13.0)
+        var desired := car.position + Vector3(-sin(yaw) * 8.5, 4.6, -cos(yaw) * 8.5)
         follow_camera.position = follow_camera.position.lerp(desired, clampf(delta * 4.0, 0.0, 1.0))
-        follow_camera.look_at(car.position + Vector3(sin(yaw) * 18.0, 1.2, cos(yaw) * 18.0), Vector3.UP)
+        follow_camera.look_at(car.position + Vector3(sin(yaw) * 13.0, 1.0, cos(yaw) * 13.0), Vector3.UP)
 
 func _material(color: Color) -> StandardMaterial3D:
     var material := StandardMaterial3D.new()
