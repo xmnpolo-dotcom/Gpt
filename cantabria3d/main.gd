@@ -13,7 +13,7 @@ var accelerate_pressed := false
 var brake_pressed := false
 var left_pressed := false
 var right_pressed := false
-var tilt_enabled := true
+var tilt_enabled := false
 var tilt_center := 0.0
 var status_label: Label
 var speed_label: Label
@@ -297,7 +297,7 @@ func _build_geo_villages() -> void:
         var z := float(pos[1])
         _add_direction_sign(str(place.get("name", "Localidad")), Vector3(x, _terrain_height(x, z) + 3.0, z))
     var buildings: Array = geo_data.get("buildings", [])
-    var count := mini(buildings.size(), 1800)
+    var count := mini(buildings.size(), 10000)
     if count <= 0:
         return
     var body_mm := MultiMesh.new()
@@ -566,7 +566,7 @@ func _build_ui() -> void:
     speed_label.add_theme_font_size_override("font_size", 21)
     speed_label.add_theme_color_override("font_color", Color(1.0, 0.92, 0.62))
     root.add_child(speed_label)
-    sensor_button = _make_button(root, "Giro: ON", true, -180.0, 20.0, -20.0, 78.0)
+    sensor_button = _make_button(root, "Giro: OFF", true, -180.0, 20.0, -20.0, 78.0)
     sensor_button.pressed.connect(_toggle_sensor)
     var calibrate := _make_button(root, "Calibrar", true, -180.0, 88.0, -20.0, 146.0)
     calibrate.pressed.connect(_calibrate_sensor)
@@ -583,7 +583,7 @@ func _build_ui() -> void:
     gas_button.button_down.connect(func(): accelerate_pressed = true)
     gas_button.button_up.connect(func(): accelerate_pressed = false)
     var hint := Label.new()
-    hint.text = "Inclina el móvil para girar · W/A/S/D en PC"
+    hint.text = "Giro desactivado al iniciar · calibra el móvil o usa ◀ ▶"
     hint.position = Vector2(22.0, 94.0)
     hint.size = Vector2(520.0, 30.0)
     hint.add_theme_font_size_override("font_size", 15)
@@ -616,10 +616,21 @@ func _make_button(root: Control, label_text: String, right_side: bool, left: flo
 
 func _toggle_sensor() -> void:
     tilt_enabled = not tilt_enabled
+    if tilt_enabled:
+        tilt_center = Input.get_accelerometer().x
     sensor_button.text = "Giro: ON" if tilt_enabled else "Giro: OFF"
 
 func _calibrate_sensor() -> void:
     tilt_center = Input.get_accelerometer().x
+    tilt_enabled = true
+    if sensor_button != null:
+        sensor_button.text = "Giro: ON"
+
+func _read_tilt_steering() -> float:
+    var raw_tilt := Input.get_accelerometer().x - tilt_center
+    var dead_zone := 1.0
+    var effective := maxf(absf(raw_tilt) - dead_zone, 0.0) / 4.5
+    return -signf(raw_tilt) * clampf(effective, 0.0, 1.0)
 
 func _current_area(z: float) -> String:
     if z < -182.0:
@@ -655,8 +666,7 @@ func _physics_process_geo(delta: float) -> void:
         return
     var target_steer := 0.0
     if tilt_enabled:
-        var tilt := Input.get_accelerometer().x - tilt_center
-        target_steer = -clampf(tilt / 3.5, -1.0, 1.0)
+        target_steer = _read_tilt_steering()
     if left_pressed or Input.is_key_pressed(KEY_A) or Input.is_key_pressed(KEY_LEFT):
         target_steer = -1.0
     if right_pressed or Input.is_key_pressed(KEY_D) or Input.is_key_pressed(KEY_RIGHT):
@@ -695,9 +705,7 @@ func _physics_process(delta: float) -> void:
         return
     var target_steer := 0.0
     if tilt_enabled:
-        var tilt := Input.get_accelerometer().x - tilt_center
-        # En orientación horizontal, el eje X del acelerómetro queda invertido respecto al giro en pantalla.
-        target_steer = -clampf(tilt / 3.5, -1.0, 1.0)
+        target_steer = _read_tilt_steering()
     if left_pressed or Input.is_key_pressed(KEY_A) or Input.is_key_pressed(KEY_LEFT):
         target_steer = -1.0
     if right_pressed or Input.is_key_pressed(KEY_D) or Input.is_key_pressed(KEY_RIGHT):
