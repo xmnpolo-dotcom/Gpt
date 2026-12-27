@@ -1,22 +1,25 @@
-# VitaVehicle – Cantabria (fase de reconstrucción)
+# VitaVehicle – Cantabria (reconstrucción en curso)
 
 Proyecto Godot 4.3 para Android ARM64, separado de MIA.
 
-## Qué contiene esta rama
-- Ortofotografía PNOA general y parches de detalle alrededor de las localidades del recorrido.
-- Datos OSM para carreteras, edificios y usos del suelo.
-- Relieve SRTM y ruta entre Santander, Solares, Peña Cabarga, Cabárceno, Torrelavega, Polanco y Los Corrales de Buelna.
-- Vehículo procedural provisional, controles táctiles, acelerómetro y minimapa.
-- Primera pantalla de carga con porcentaje, tiempo transcurrido y estimación de tiempo restante.
+## Contenido cartográfico
+- Corredor de conducción por Santander, Solares, Peña Cabarga, Cabárceno, Torrelavega, Polanco y Los Corrales.
+- Ortofotografía PNOA general.
+- Parches PNOA 4K a lo largo de la ruta para acercamientos; los parches se cargan y liberan alrededor del coche.
+- Carreteras, edificios y zonas naturales de OpenStreetMap.
+- Relieve SRTM.
 
-## Correcciones de esta fase
-- Se corrige el mallado del terreno: antes se muestreaba cada dos celdas pero se dibujaba solo una, dejando huecos.
-- Se usan todas las carreteras y huellas de edificio entregadas por el generador, en vez de limitar el juego a 12.000 carreteras y 1.200 edificios.
-- La ruta generada empieza en Santander.
-- Se amplía la distribución de vegetación a lo largo de la ruta.
+## Correcciones técnicas incluidas
+- Malla de terreno con muestreo de dos celdas y geometría alineada, sin dejar huecos entre triángulos.
+- Render de todas las carreteras y edificios del conjunto descargado, sin topes artificiales de 12.000/1.200 elementos.
+- Ruta y punto inicial en Santander.
+- Pantalla de carga con porcentaje, tiempo transcurrido y estimación restante.
+- Ortofotos de detalle en alta resolución distribuidas a lo largo de la ruta y streaming por proximidad para limitar la memoria usada.
 
-## Límites que todavía quedan
-Esta rama sigue siendo una reconstrucción/prototipo, no el juego final de 2 GB. La cobertura cartográfica actual se limita al rectángulo central definido en generate_cantabria_map.py; no equivale a toda Cantabria. El coche y varios elementos urbanos siguen siendo provisionales y falta integrar modelos 3D de calidad, tráfico, interiores, físicas avanzadas, audio y streaming por sectores. El APK anterior no incorporaba el proyecto original editable del juego, así que esta fase corrige el proyecto Godot disponible sin fingir que ya se ha fusionado el binario antiguo.
+## Estado real
+Este proyecto sigue en reconstrucción y aún no es la versión final de 2 GB. La zona cartográfica actual es el rectángulo central definido en el generador, no toda Cantabria. El coche principal sigue siendo provisional y faltan modelos de vehículos de calidad, tráfico, interiores, físicas avanzadas, sonido, clima, ciclo día/noche y una ampliación cartográfica de toda la comunidad. El antiguo paquete Android no incluía la fuente editable del juego, por lo que no se puede fingir una fusión directa desde ese APK.
+
+El objetivo de tamaño se alcanzará añadiendo datos cartográficos y recursos gráficos de alta resolución que mejoren el mundo, no archivos de relleno.
 
 ## Compilación
 El workflow Build VitaVehicle Cantabria APK genera un APK Android ARM64 de depuración y lo publica como artefacto de GitHub Actions.

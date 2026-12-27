@@ -62,6 +62,9 @@ var car_paints: Array[Color] = [
 ]
 var graphics_ultra := true
 var sun_light: DirectionalLight3D
+var geo_ortho_patches: Array = []
+var geo_ortho_patch_nodes: Dictionary = {}
+var geo_ortho_last_update_msec := 0
 var loading_layer: CanvasLayer
 var loading_bar: ProgressBar
 var loading_percent: Label
@@ -101,6 +104,7 @@ func _ready() -> void:
     _set_loading_progress(94.0, "Preparando vehículo y físicas...")
     _build_car()
     _build_camera()
+    _update_geo_orthophoto_streaming(true)
     await get_tree().process_frame
     _set_loading_progress(98.0, "Preparando controles e interfaz...")
     _build_ui()
@@ -408,57 +412,87 @@ func _build_terrain() -> void:
     add_child(terrain)
 
 func _build_geo_orthophoto_patches() -> void:
-    if not use_geo_map:
+    geo_ortho_patches = geo_data.get("pnoa_patches", [])
+    geo_ortho_patch_nodes.clear()
+    geo_ortho_last_update_msec = 0
+
+func _create_geo_orthophoto_patch(index: int) -> void:
+    if index < 0 or index >= geo_ortho_patches.size() or geo_ortho_patch_nodes.has(index):
         return
-    var patches: Array = geo_data.get("pnoa_patches", [])
-    for patch in patches:
-        var filename := str(patch.get("file", ""))
-        if filename.is_empty():
-            continue
-        var path := "res://" + filename
-        if not ResourceLoader.exists(path):
-            continue
-        var texture := load(path) as Texture2D
-        if texture == null:
-            continue
+    var patch: Dictionary = geo_ortho_patches[index]
+    var filename := str(patch.get("file", ""))
+    if filename.is_empty():
+        return
+    var path := "res://" + filename
+    if not ResourceLoader.exists(path):
+        return
+    var texture := ResourceLoader.load(path, "Texture2D", ResourceLoader.CACHE_MODE_IGNORE) as Texture2D
+    if texture == null:
+        return
+    var center: Array = patch.get("center", [])
+    var size: Array = patch.get("size", [])
+    if center.size() < 2 or size.size() < 2:
+        return
+    var cx := float(center[0])
+    var cz := float(center[1])
+    var patch_width := float(size[0])
+    var patch_depth := float(size[1])
+    var steps := 48
+    var surface := SurfaceTool.new()
+    surface.begin(Mesh.PRIMITIVE_TRIANGLES)
+    for z in range(steps):
+        for x in range(steps):
+            var u0 := float(x) / float(steps)
+            var u1 := float(x + 1) / float(steps)
+            var v0 := float(z) / float(steps)
+            var v1 := float(z + 1) / float(steps)
+            var p00 := Vector2(cx - patch_width * 0.5 + u0 * patch_width, cz - patch_depth * 0.5 + v0 * patch_depth)
+            var p10 := Vector2(cx - patch_width * 0.5 + u1 * patch_width, cz - patch_depth * 0.5 + v0 * patch_depth)
+            var p01 := Vector2(cx - patch_width * 0.5 + u0 * patch_width, cz - patch_depth * 0.5 + v1 * patch_depth)
+            var p11 := Vector2(cx - patch_width * 0.5 + u1 * patch_width, cz - patch_depth * 0.5 + v1 * patch_depth)
+            surface.set_uv(Vector2(u0, 1.0 - v0)); surface.add_vertex(Vector3(p00.x, _terrain_height(p00.x, p00.y) + 0.16, p00.y))
+            surface.set_uv(Vector2(u0, 1.0 - v1)); surface.add_vertex(Vector3(p01.x, _terrain_height(p01.x, p01.y) + 0.16, p01.y))
+            surface.set_uv(Vector2(u1, 1.0 - v0)); surface.add_vertex(Vector3(p10.x, _terrain_height(p10.x, p10.y) + 0.16, p10.y))
+            surface.set_uv(Vector2(u1, 1.0 - v0)); surface.add_vertex(Vector3(p10.x, _terrain_height(p10.x, p10.y) + 0.16, p10.y))
+            surface.set_uv(Vector2(u0, 1.0 - v1)); surface.add_vertex(Vector3(p01.x, _terrain_height(p01.x, p01.y) + 0.16, p01.y))
+            surface.set_uv(Vector2(u1, 1.0 - v1)); surface.add_vertex(Vector3(p11.x, _terrain_height(p11.x, p11.y) + 0.16, p11.y))
+    surface.generate_normals()
+    var patch_mesh := MeshInstance3D.new()
+    patch_mesh.mesh = surface.commit()
+    var material := StandardMaterial3D.new()
+    material.albedo_texture = texture
+    material.texture_filter = BaseMaterial3D.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS_ANISOTROPIC
+    material.roughness = 1.0
+    material.cull_mode = BaseMaterial3D.CULL_DISABLED
+    patch_mesh.material_override = material
+    patch_mesh.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+    add_child(patch_mesh)
+    geo_ortho_patch_nodes[index] = patch_mesh
+
+func _update_geo_orthophoto_streaming(force: bool = false) -> void:
+    if not use_geo_map or car == null or geo_ortho_patches.is_empty():
+        return
+    var now := Time.get_ticks_msec()
+    if not force and now - geo_ortho_last_update_msec < 900:
+        return
+    geo_ortho_last_update_msec = now
+    var player := Vector2(car.position.x, car.position.z)
+    const LOAD_RADIUS := 2600.0
+    const UNLOAD_RADIUS := 3900.0
+    for index in range(geo_ortho_patches.size()):
+        var patch: Dictionary = geo_ortho_patches[index]
         var center: Array = patch.get("center", [])
-        var size: Array = patch.get("size", [])
-        if center.size() < 2 or size.size() < 2:
+        if center.size() < 2:
             continue
-        var cx := float(center[0])
-        var cz := float(center[1])
-        var patch_width := float(size[0])
-        var patch_depth := float(size[1])
-        var steps := 32
-        var surface := SurfaceTool.new()
-        surface.begin(Mesh.PRIMITIVE_TRIANGLES)
-        for z in range(steps):
-            for x in range(steps):
-                var u0 := float(x) / float(steps)
-                var u1 := float(x + 1) / float(steps)
-                var v0 := float(z) / float(steps)
-                var v1 := float(z + 1) / float(steps)
-                var p00 := Vector2(cx - patch_width * 0.5 + u0 * patch_width, cz - patch_depth * 0.5 + v0 * patch_depth)
-                var p10 := Vector2(cx - patch_width * 0.5 + u1 * patch_width, cz - patch_depth * 0.5 + v0 * patch_depth)
-                var p01 := Vector2(cx - patch_width * 0.5 + u0 * patch_width, cz - patch_depth * 0.5 + v1 * patch_depth)
-                var p11 := Vector2(cx - patch_width * 0.5 + u1 * patch_width, cz - patch_depth * 0.5 + v1 * patch_depth)
-                surface.set_uv(Vector2(u0, 1.0 - v0)); surface.add_vertex(Vector3(p00.x, _terrain_height(p00.x, p00.y) + 0.12, p00.y))
-                surface.set_uv(Vector2(u0, 1.0 - v1)); surface.add_vertex(Vector3(p01.x, _terrain_height(p01.x, p01.y) + 0.12, p01.y))
-                surface.set_uv(Vector2(u1, 1.0 - v0)); surface.add_vertex(Vector3(p10.x, _terrain_height(p10.x, p10.y) + 0.12, p10.y))
-                surface.set_uv(Vector2(u1, 1.0 - v0)); surface.add_vertex(Vector3(p10.x, _terrain_height(p10.x, p10.y) + 0.12, p10.y))
-                surface.set_uv(Vector2(u0, 1.0 - v1)); surface.add_vertex(Vector3(p01.x, _terrain_height(p01.x, p01.y) + 0.12, p01.y))
-                surface.set_uv(Vector2(u1, 1.0 - v1)); surface.add_vertex(Vector3(p11.x, _terrain_height(p11.x, p11.y) + 0.12, p11.y))
-        surface.generate_normals()
-        var patch_mesh := MeshInstance3D.new()
-        patch_mesh.mesh = surface.commit()
-        var material := StandardMaterial3D.new()
-        material.albedo_texture = texture
-        material.texture_filter = BaseMaterial3D.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS_ANISOTROPIC
-        material.roughness = 1.0
-        material.cull_mode = BaseMaterial3D.CULL_DISABLED
-        patch_mesh.material_override = material
-        patch_mesh.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-        add_child(patch_mesh)
+        var distance := player.distance_to(Vector2(float(center[0]), float(center[1])))
+        if distance <= LOAD_RADIUS and not geo_ortho_patch_nodes.has(index):
+            _create_geo_orthophoto_patch(index)
+        elif distance >= UNLOAD_RADIUS and geo_ortho_patch_nodes.has(index):
+            var old_node: Node = geo_ortho_patch_nodes[index]
+            if is_instance_valid(old_node):
+                old_node.queue_free()
+            geo_ortho_patch_nodes.erase(index)
+
 func _build_geo_landcover() -> void:
     if not use_geo_map:
         return
@@ -1986,6 +2020,7 @@ func _physics_process(delta: float) -> void:
     speed_label.text = "%d km/h" % int(speed * 3.6)
 
 func _process(delta: float) -> void:
+    _update_geo_orthophoto_streaming(false)
     if minimap_marker != null and car != null and use_geo_map:
         var map_bounds: Array = geo_data.get("bounds", [])
         if map_bounds.size() >= 4:
