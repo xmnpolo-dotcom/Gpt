@@ -16,7 +16,7 @@ from array import array
 import sys
 import time
 from io import BytesIO
-from PIL import Image
+from PIL import Image, ImageDraw, ImageFont
 import urllib.error
 import socket
 import urllib.parse
@@ -428,7 +428,6 @@ def generate_surface_textures(output_dir: Path):
                 rp[x, y] = (max(0, min(255, 151 + noise)), max(0, min(255, 66 + noise // 2)), max(0, min(255, 48 + noise // 3)))
     roof.save(output_dir / "cantabria_roof_tiles.png", optimize=True)
 
-    from PIL import ImageDraw, ImageFont
     dial = Image.new("RGBA", (256, 256), (0, 0, 0, 0))
     draw = ImageDraw.Draw(dial)
     draw.ellipse((6, 6, 250, 250), fill=(8, 15, 23, 224), outline=(190, 208, 219, 255), width=5)
