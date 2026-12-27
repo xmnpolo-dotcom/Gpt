@@ -94,6 +94,22 @@ jobs:
           download_vehicle black-suv black-suv.glb
           python3 -m json.tool cantabria3d/vehicles/catalog.json > /dev/null
 
+      - name: Validate free vehicle catalogue files
+        run: |
+          python3 - <<'PY'
+          import json
+          from pathlib import Path
+          catalog_path = Path("cantabria3d/vehicles/catalog.json")
+          catalog = json.loads(catalog_path.read_text(encoding="utf-8"))
+          assert len(catalog) >= 8, "El garaje necesita al menos ocho vehículos"
+          assert all(v.get("free") is True and v.get("price_eur") == 0 for v in catalog), "Todos los coches deben estar desbloqueados y ser gratis"
+          for vehicle in catalog:
+              model = Path("cantabria3d") / vehicle["model"].replace("res://", "")
+              assert model.is_file(), f"Falta el modelo de {vehicle['name']}: {model}"
+              assert model.stat().st_size > 100_000, f"Modelo sospechosamente pequeño: {model}"
+          print(f"Catálogo validado: {len(catalog)} coches, todos gratuitos y con modelo GLB.")
+          PY
+
       - name: Install Godot 4.3 and export templates
         uses: chickensoft-games/setup-godot@v1
         with:

@@ -1461,7 +1461,7 @@ func _vehicle_drive_acceleration(speed_mps: float) -> float:
     var traction_limit := grip * 9.81 * driven_fraction
     var speed_ratio := clampf(speed_mps / _vehicle_max_speed_mps(), 0.0, 1.0)
     var target_curve := target_acceleration * lerpf(1.0, 0.88, speed_ratio)
-    return maxf(0.1, minf(target_curve, power_limit, torque_limited, traction_limit))
+    return maxf(0.1, minf(minf(target_curve, power_limit), minf(torque_limited, traction_limit)))
 
 func _vehicle_road_drag_acceleration(speed_mps: float) -> float:
     var mass := maxf(650.0, float(current_vehicle.get("mass_kg", 1400.0)))
@@ -2184,7 +2184,7 @@ func _physics_process_geo(delta: float) -> void:
     if gear_label != null:
         gear_label.text = "R" if speed < -0.4 else ("N" if absf(speed) < 0.5 else str(current_gear))
     if speed_needle != null:
-        speed_needle.rotation = deg_to_rad(-135.0 + clampf(speed_kmh / maxf(100.0, float(current_vehicle.get("max_speed_kmh", 205.0)), 0.0, 1.0) * 270.0)
+        speed_needle.rotation = deg_to_rad(-135.0 + clampf(speed_kmh / maxf(100.0, float(current_vehicle.get("max_speed_kmh", 205.0))), 0.0, 1.0) * 270.0)
     if car_visual != null:
         car_visual.rotation.z = lerpf(car_visual.rotation.z, -steering * 0.045 * speed_ratio, delta * 4.0)
         car_visual.rotation.x = lerpf(car_visual.rotation.x, -clampf(speed / _vehicle_max_speed_mps(), -1.0, 1.0) * 0.018, delta * 2.5)
