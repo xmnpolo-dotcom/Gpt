@@ -1,6 +1,6 @@
 extends Node3D
 
-# Prototipo móvil 3D. Carretera y localidades aproximadas, no cartografía real.
+# VitaVehicle Cantabria: escena 3D basada en cartografía y elevación de datos abiertos.
 const WORLD_LIMIT := 285.0
 const ROAD_STEP := 8.0
 const MAX_SPEED := 34.0
@@ -490,6 +490,7 @@ func _build_camera() -> void:
     follow_camera.current = true
     follow_camera.fov = 70.0
     follow_camera.far = 75000.0
+    follow_camera.far = 75000.0
     follow_camera.position = car.position + Vector3(0.0, 7.5, -13.0)
     add_child(follow_camera)
     follow_camera.look_at(car.position + Vector3(0.0, 1.2, 5.0), Vector3.UP)
@@ -535,6 +536,13 @@ func _build_ui() -> void:
     hint.add_theme_font_size_override("font_size", 15)
     hint.add_theme_color_override("font_color", Color(0.92, 0.95, 0.98))
     root.add_child(hint)
+    var credit := Label.new()
+    credit.text = "Mapa: © OpenStreetMap contributors · Relieve: Copernicus DEM GLO-90 / Open-Meteo"
+    credit.position = Vector2(22.0, 122.0)
+    credit.size = Vector2(760.0, 22.0)
+    credit.add_theme_font_size_override("font_size", 11)
+    credit.add_theme_color_override("font_color", Color(0.9, 0.94, 0.9))
+    root.add_child(credit)
 
 func _make_button(root: Control, label_text: String, right_side: bool, left: float, top: float, right: float, bottom: float) -> Button:
     var button := Button.new()
