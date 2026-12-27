@@ -123,8 +123,16 @@ def overpass_roads_and_buildings():
                             buildings.append({
                                 "center": [round((min(xs) + max(xs)) / 2, 2), round((min(zs) + max(zs)) / 2, 2)],
                                 "size": [round(width, 2), round(depth, 2)],
+                                "footprint": [[round(px, 2), round(pz, 2)] for px, pz in points[:-1]],
                                 "height": round(min(height, 45.0), 1),
+                                "levels": tags.get("building:levels", ""),
+                                "min_height": tags.get("min_height", "0"),
                                 "kind": tags.get("building", "yes"),
+                                "roof_shape": tags.get("roof:shape", "flat"),
+                                "roof_height": tags.get("roof:height", ""),
+                                "roof_colour": tags.get("roof:colour", tags.get("roof:color", "")),
+                                "facade_colour": tags.get("building:colour", tags.get("building:color", "")),
+                                "facade_material": tags.get("building:material", ""),
                             })
                 print(f"OSM: {len(roads)} carreteras y {len(buildings)} edificios.")
                 return roads, buildings
