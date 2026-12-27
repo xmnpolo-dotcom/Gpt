@@ -412,7 +412,41 @@ def generate_surface_textures(output_dir: Path):
                 noise = rng.randint(-11, 11)
                 rp[x, y] = (max(0, min(255, 151 + noise)), max(0, min(255, 66 + noise // 2)), max(0, min(255, 48 + noise // 3)))
     roof.save(output_dir / "cantabria_roof_tiles.png", optimize=True)
-    print("Texturas PBR generadas: asfalto, adoquín, enfoscado y teja.")
+
+    from PIL import ImageDraw, ImageFont
+    dial = Image.new("RGBA", (256, 256), (0, 0, 0, 0))
+    draw = ImageDraw.Draw(dial)
+    draw.ellipse((6, 6, 250, 250), fill=(8, 15, 23, 224), outline=(190, 208, 219, 255), width=5)
+    draw.ellipse((17, 17, 239, 239), outline=(72, 96, 111, 240), width=3)
+    draw.arc((27, 27, 229, 229), start=135, end=405, fill=(230, 238, 241, 255), width=7)
+    font = ImageFont.load_default()
+    for tick in range(27):
+        ratio = tick / 26.0
+        angle = math.radians(135.0 + ratio * 270.0)
+        outer = 112.0
+        inner = 91.0 if tick % 2 == 0 else 99.0
+        x1 = 128 + math.cos(angle) * outer
+        y1 = 128 + math.sin(angle) * outer
+        x2 = 128 + math.cos(angle) * inner
+        y2 = 128 + math.sin(angle) * inner
+        tick_color = (242, 82, 67, 255) if ratio > 0.78 else (234, 241, 242, 255)
+        draw.line((x1, y1, x2, y2), fill=tick_color, width=3 if tick % 2 == 0 else 2)
+        if tick % 2 == 0:
+            label = str(tick * 10)
+            tx = 128 + math.cos(angle) * 73
+            ty = 128 + math.sin(angle) * 73
+            box = draw.textbbox((0, 0), label, font=font)
+            draw.text((tx - (box[2] - box[0]) / 2, ty - (box[3] - box[1]) / 2), label, font=font, fill=(223, 233, 239, 255))
+    draw.text((104, 151), "km/h", font=font, fill=(190, 210, 220, 255))
+    dial.save(output_dir / "cantabria_gauge.png", optimize=True)
+
+    needle = Image.new("RGBA", (256, 256), (0, 0, 0, 0))
+    nd = ImageDraw.Draw(needle)
+    nd.line((128, 187, 128, 47), fill=(244, 62, 53, 255), width=5)
+    nd.polygon([(128, 36), (119, 62), (137, 62)], fill=(248, 77, 62, 255))
+    nd.ellipse((116, 175, 140, 199), fill=(195, 207, 215, 255), outline=(25, 34, 41, 255), width=4)
+    needle.save(output_dir / "cantabria_needle.png", optimize=True)
+    print("Texturas PBR y velocímetro generados: asfalto, adoquín, enfoscado, teja y HUD.")
 
 def main():
     out = Path(__file__).resolve().parent / "map_data.json"
