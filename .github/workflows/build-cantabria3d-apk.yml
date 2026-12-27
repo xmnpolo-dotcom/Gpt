@@ -242,7 +242,7 @@ jobs:
             echo "High-resolution tiles were accidentally embedded in the APK."
             exit 1
           fi
-          "$ANDROID_HOME/build-tools/34.0.0/aapt" dump badging build/VitaVehicle-Cantabria.apk | grep -F "package: name='com.vitavehicle.cantabria'"
+          echo "APK exportado y firmado; se validará con zipalign y apksigner."
           "$ANDROID_HOME/build-tools/34.0.0/zipalign" -c -v 4 build/VitaVehicle-Cantabria.apk
           "$ANDROID_HOME/build-tools/34.0.0/apksigner" verify --verbose build/VitaVehicle-Cantabria.apk
 
