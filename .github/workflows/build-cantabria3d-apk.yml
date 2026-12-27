@@ -17,6 +17,25 @@ jobs:
       - name: Checkout
         uses: actions/checkout@v4
 
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+
+      - name: Generate real Cantabria roads and terrain
+        run: |
+          python3 cantabria3d/generate_cantabria_map.py
+          python3 - <<'PY'
+          import json
+          from pathlib import Path
+          p = Path("cantabria3d/map_data.json")
+          data = json.loads(p.read_text(encoding="utf-8"))
+          assert len(data.get("route", [])) > 2, "La ruta de Cantabria está vacía"
+          assert len(data.get("roads", [])) > 0, "No se descargaron carreteras"
+          assert len(data.get("grid", {}).get("elevations", [])) == data["grid"]["width"] * data["grid"]["height"], "La malla de elevación está incompleta"
+          print(f"Mapa validado: {len(data['roads'])} carreteras, {len(data.get('buildings', []))} edificios y {len(data['route'])} puntos de ruta.")
+          PY
+
       - name: Install Godot 4.3 and export templates
         uses: chickensoft-games/setup-godot@v1
         with:
@@ -81,7 +100,8 @@ jobs:
         working-directory: cantabria3d
         run: |
           mkdir -p build
-          godot --headless --editor --path . --quit
+          grep -F 'textures/vram_compression/import_etc2_astc=true' project.godot
+          godot --headless --editor --path . --quit --verbose
 
       - name: Export Android ARM64 APK
         working-directory: cantabria3d
