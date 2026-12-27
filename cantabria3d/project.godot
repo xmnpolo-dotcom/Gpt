@@ -1,0 +1,16 @@
+; VitaVehicle - Cantabria prototype
+config_version=5
+
+[application]
+config/name="VitaVehicle - Cantabria"
+run/main_scene="res://main.tscn"
+
+[display]
+window/size/viewport_width=1280
+window/size/viewport_height=720
+window/handheld/orientation=1
+window/stretch/mode="canvas_items"
+
+[rendering]
+renderer/rendering_method="mobile"
+environment/defaults/default_clear_color=Color(0.52, 0.72, 0.86, 1)
