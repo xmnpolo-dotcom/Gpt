@@ -12,6 +12,7 @@ import json
 import math
 import time
 import urllib.error
+import socket
 import urllib.parse
 import urllib.request
 from pathlib import Path
@@ -52,6 +53,13 @@ def request_json(url: str, data: bytes | None = None, timeout: int = 120):
             except ValueError:
                 wait = 10.0 * (2 ** attempt)
             print(f"Servicio limitado ({exc.code}); reintento en {wait:.0f} s.")
+            time.sleep(wait)
+        except (urllib.error.URLError, TimeoutError, socket.timeout) as exc:
+            last_error = exc
+            if attempt == 5:
+                raise
+            wait = min(90.0, 10.0 * (2 ** attempt))
+            print(f"Corte/tiempo de espera de red; reintento {attempt + 2}/6 en {wait:.0f} s: {exc}")
             time.sleep(wait)
     raise RuntimeError(f"No se pudo descargar {url}: {last_error}")
 
@@ -153,7 +161,7 @@ def fetch_elevation_grid():
             "latitude": ",".join(f"{lat:.6f}" for lat, _ in batch),
             "longitude": ",".join(f"{lon:.6f}" for _, lon in batch),
         })
-        payload = request_json("https://api.open-meteo.com/v1/elevation?" + query, timeout=45)
+        payload = request_json("https://api.open-meteo.com/v1/elevation?" + query, timeout=120)
         chunk = payload.get("elevation")
         if not isinstance(chunk, list) or len(chunk) != len(batch):
             raise RuntimeError("Respuesta de elevación incompleta de Open-Meteo.")
