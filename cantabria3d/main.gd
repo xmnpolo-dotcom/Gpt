@@ -81,6 +81,7 @@ func _build_terrain() -> void:
     terrain.mesh = surface.commit()
     var material := StandardMaterial3D.new()
     material.vertex_color_use_as_albedo = true
+    material.cull_mode = BaseMaterial3D.CULL_DISABLED
     material.roughness = 1.0
     terrain.material_override = material
     add_child(terrain)
@@ -319,7 +320,8 @@ func _physics_process(delta: float) -> void:
     var target_steer := 0.0
     if tilt_enabled:
         var tilt := Input.get_accelerometer().x - tilt_center
-        target_steer = clampf(tilt / 3.5, -1.0, 1.0)
+        # En orientación horizontal, el eje X del acelerómetro queda invertido respecto al giro en pantalla.
+        target_steer = -clampf(tilt / 3.5, -1.0, 1.0)
     if left_pressed or Input.is_key_pressed(KEY_A) or Input.is_key_pressed(KEY_LEFT):
         target_steer = -1.0
     if right_pressed or Input.is_key_pressed(KEY_D) or Input.is_key_pressed(KEY_RIGHT):
