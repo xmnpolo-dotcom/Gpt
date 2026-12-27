@@ -290,6 +290,80 @@ func _build_geo_roads() -> void:
     road_mesh.material_override = road_material
     add_child(road_mesh)
 
+func _build_geo_villages() -> void:
+    for place in geo_data.get("places", []):
+        var pos: Array = place.get("position", [0.0, 0.0])
+        var x := float(pos[0])
+        var z := float(pos[1])
+        _add_direction_sign(str(place.get("name", "Localidad")), Vector3(x, _terrain_height(x, z) + 3.0, z))
+    var buildings: Array = geo_data.get("buildings", [])
+    var count := 0
+    for building in buildings:
+        if count >= 2000:
+            break
+        var center: Array = building.get("center", [])
+        var size: Array = building.get("size", [])
+        if center.size() < 2 or size.size() < 2:
+            continue
+        var x := float(center[0])
+        var z := float(center[1])
+        var sx := clampf(float(size[0]), 3.0, 80.0)
+        var sz := clampf(float(size[1]), 3.0, 80.0)
+        var building_height := clampf(float(building.get("height", 7.0)), 3.0, 45.0)
+        _add_geo_building(Vector3(x, _terrain_height(x, z), z), Vector2(sx, sz), building_height, str(building.get("kind", "house")))
+        count += 1
+
+func _add_geo_building(at: Vector3, footprint: Vector2, height: float, kind: String) -> void:
+    var building := MeshInstance3D.new()
+    var mesh := BoxMesh.new()
+    mesh.size = Vector3(footprint.x, height, footprint.y)
+    building.mesh = mesh
+    var shade := 0.0
+    if kind in ["industrial", "warehouse", "commercial"]:
+        shade = 0.12
+    building.material_override = _material(Color(0.66 + shade, 0.62 + shade, 0.54 + shade))
+    building.position = at + Vector3(0.0, height * 0.5, 0.0)
+    add_child(building)
+    var roof := MeshInstance3D.new()
+    var roof_mesh := BoxMesh.new()
+    roof_mesh.size = Vector3(footprint.x + 0.15, 0.18, footprint.y + 0.15)
+    roof.mesh = roof_mesh
+    roof.material_override = _material(Color(0.31, 0.20, 0.16))
+    roof.position = at + Vector3(0.0, height + 0.08, 0.0)
+    add_child(roof)
+
+func _build_geo_trees() -> void:
+    if route_points.size() < 2:
+        return
+    var made := 0
+    for i in range(0, route_points.size(), 18):
+        if made >= 900:
+            break
+        var center := _route_point(i)
+        for side in [-1.0, 1.0]:
+            for j in range(3):
+                if made >= 900:
+                    break
+                var x := center.x + rng.randf_range(24.0, 120.0) * side
+                var z := center.y + rng.randf_range(-100.0, 100.0)
+                if _terrain_height(x, z) < 15.0:
+                    continue
+                _add_tree(Vector3(x, _terrain_height(x, z), z), made)
+                made += 1
+
+func _nearest_geo_place(position: Vector3) -> String:
+    var best_name := "Cantabria"
+    var best_distance := INF
+    for place in geo_data.get("places", []):
+        var pos: Array = place.get("position", [0.0, 0.0])
+        var dx := position.x - float(pos[0])
+        var dz := position.z - float(pos[1])
+        var dist := dx * dx + dz * dz
+        if dist < best_distance:
+            best_distance = dist
+            best_name = str(place.get("name", "Cantabria"))
+    return best_name
+
 func _build_villages() -> void:
     if use_geo_map:
         _build_geo_villages()
@@ -355,6 +429,9 @@ func _add_house(at: Vector3, variant: int) -> void:
     add_child(roof)
 
 func _build_trees() -> void:
+    if use_geo_map:
+        _build_geo_trees()
+        return
     for i in range(125):
         var z := rng.randf_range(-270.0, 270.0)
         var side := -1.0 if i % 2 == 0 else 1.0
@@ -383,7 +460,13 @@ func _add_tree(at: Vector3, variant: int) -> void:
 
 func _build_car() -> void:
     car = Node3D.new()
-    car.position = Vector3(_road_x(-250.0), _terrain_height(_road_x(-250.0), -250.0) + 0.65, -250.0)
+    if use_geo_map:
+        var start: Array = geo_data.get("start", [0.0, 0.0])
+        var sx := float(start[0])
+        var sz := float(start[1])
+        car.position = Vector3(sx, _terrain_height(sx, sz) + 0.65, sz)
+    else:
+        car.position = Vector3(_road_x(-250.0), _terrain_height(_road_x(-250.0), -250.0) + 0.65, -250.0)
     add_child(car)
     _make_box(car, Vector3(2.0, 0.65, 4.0), Color(0.08, 0.34, 0.72), Vector3(0.0, 0.85, 0.0))
     _make_box(car, Vector3(1.55, 0.85, 1.9), Color(0.10, 0.15, 0.20), Vector3(0.0, 1.55, -0.15))
@@ -406,6 +489,7 @@ func _build_camera() -> void:
     follow_camera = Camera3D.new()
     follow_camera.current = true
     follow_camera.fov = 70.0
+    follow_camera.far = 75000.0
     follow_camera.position = car.position + Vector3(0.0, 7.5, -13.0)
     add_child(follow_camera)
     follow_camera.look_at(car.position + Vector3(0.0, 1.2, 5.0), Vector3.UP)
