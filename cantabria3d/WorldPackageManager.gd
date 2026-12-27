@@ -3,6 +3,7 @@ extends Node
 signal package_progress(package_id: String, downloaded_bytes: int, total_bytes: int)
 signal package_installed(package_id: String)
 signal package_failed(package_id: String, message: String)
+signal packages_ready
 
 const MANIFEST_PATH := "res://world/manifest.json"
 const REMOTE_MANIFEST_URL := "https://raw.githubusercontent.com/xmnpolo-dotcom/Gpt/vitavehicle-7gb-world/cantabria3d/world/manifest.json"
@@ -25,6 +26,7 @@ func _ready() -> void:
     DirAccess.make_dir_recursive_absolute(ProjectSettings.globalize_path(LOCAL_DIRECTORY))
     _load_manifest()
     _scan_installed_packages()
+    packages_ready.emit()
     _fetch_remote_manifest()
 
 func _process(_delta: float) -> void:
@@ -103,6 +105,7 @@ func _on_manifest_completed(
         saved.store_string(text)
         saved.close()
     _scan_installed_packages()
+    packages_ready.emit()
 
 func get_packages() -> Array:
     var result: Array = []

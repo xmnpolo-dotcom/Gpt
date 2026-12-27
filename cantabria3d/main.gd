@@ -82,6 +82,7 @@ func _ready() -> void:
     WorldPackages.package_progress.connect(_on_map_package_progress)
     WorldPackages.package_installed.connect(_on_map_package_installed)
     WorldPackages.package_failed.connect(_on_map_package_failed)
+    WorldPackages.packages_ready.connect(_on_map_packages_ready)
     get_viewport().msaa_3d = Viewport.MSAA_4X
     get_viewport().screen_space_aa = Viewport.SCREEN_SPACE_AA_FXAA
     _create_loading_screen()
@@ -1958,6 +1959,12 @@ func _on_map_package_progress(package_id: String, downloaded_bytes: int, total_b
         menu_info.text = "Descargando %s · %s / %s" % [package_id, downloaded_text, _format_world_bytes(total_bytes)]
     else:
         menu_info.text = "Descargando %s · %s" % [package_id, downloaded_text]
+
+func _on_map_packages_ready() -> void:
+    if not use_geo_map:
+        return
+    _append_external_geo_orthophoto_tiles()
+    _update_geo_orthophoto_streaming(true)
 
 func _on_map_package_installed(package_id: String) -> void:
     if use_geo_map:
