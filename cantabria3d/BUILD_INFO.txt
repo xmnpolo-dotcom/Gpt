@@ -1,0 +1,1 @@
+VitaVehicle 2GB reconstruction branch. Build includes corrected terrain mesh, Santander start, loading progress, all OSM roads/buildings, and streamed 4K PNOA road-corridor tiles.
