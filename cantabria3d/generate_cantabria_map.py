@@ -1,0 +1,175 @@
+#!/usr/bin/env python3
+"""Build a compact, real Cantabria road/terrain dataset for VitaVehicle.
+
+Sources:
+- OpenStreetMap contributors (ODbL): roads and building footprints.
+- Copernicus DEM GLO-90 via Open-Meteo Elevation API: terrain heights.
+- OSRM demo routing service: drivable route based on OpenStreetMap.
+"""
+from __future__ import annotations
+
+import json
+import math
+import time
+import urllib.error
+import urllib.parse
+import urllib.request
+from pathlib import Path
+
+MIN_LAT, MAX_LAT = 43.205, 43.535
+MIN_LON, MAX_LON = -4.225, -3.615
+ORIGIN_LAT, ORIGIN_LON = 43.37, -3.92
+GRID_W, GRID_H = 64, 48
+USER_AGENT = "VitaVehicle-Cantabria/0.2 (OpenStreetMap/Copernicus map build)"
+
+STOPS = [
+    ("Los Corrales de Buelna", 43.2632, -4.0674),
+    ("Torrelavega", 43.3500, -4.0470),
+    ("Polanco", 43.3840, -4.0160),
+    ("Santander", 43.4620, -3.8100),
+    ("Solares", 43.3880, -3.7130),
+    ("Peña Cabarga", 43.3660, -3.7650),
+    ("Cabárceno", 43.3530, -3.8200),
+]
+
+def request_json(url: str, data: bytes | None = None, timeout: int = 120):
+    req = urllib.request.Request(
+        url, data=data,
+        headers={"User-Agent": USER_AGENT, "Accept": "application/json"},
+    )
+    with urllib.request.urlopen(req, timeout=timeout) as response:
+        return json.loads(response.read().decode("utf-8"))
+
+def to_local(lat: float, lon: float) -> tuple[float, float]:
+    x = (lon - ORIGIN_LON) * 111320.0 * math.cos(math.radians(ORIGIN_LAT))
+    z = (lat - ORIGIN_LAT) * 111132.0
+    return round(x, 2), round(z, 2)
+
+def overpass_roads_and_buildings():
+    bbox = f"{MIN_LAT},{MIN_LON},{MAX_LAT},{MAX_LON}"
+    query = (
+        '[out:json][timeout:150];('
+        f'way["highway"~"^(motorway|trunk|primary|secondary|tertiary|unclassified|residential|living_street|motorway_link|trunk_link|primary_link|secondary_link|tertiary_link)$"]({bbox});'
+        f'way["building"]({bbox});'
+        ');out body geom;'
+    )
+    endpoints = [
+        "https://overpass-api.de/api/interpreter",
+        "https://overpass.kumi.systems/api/interpreter",
+        "https://overpass.private.coffee/api/interpreter",
+    ]
+    body = urllib.parse.urlencode({"data": query}).encode("ascii")
+    last_error = None
+    for endpoint in endpoints:
+        for attempt in range(2):
+            try:
+                payload = request_json(endpoint, body, timeout=180)
+                elements = payload.get("elements", [])
+                roads, buildings = [], []
+                for item in elements:
+                    geometry = item.get("geometry", [])
+                    if len(geometry) < 2:
+                        continue
+                    tags = item.get("tags", {})
+                    points = [to_local(p["lat"], p["lon"]) for p in geometry]
+                    if "highway" in tags:
+                        roads.append({
+                            "type": tags.get("highway", "residential"),
+                            "name": tags.get("name", tags.get("ref", "")),
+                            "points": points,
+                        })
+                    elif "building" in tags and len(points) >= 4 and points[0] == points[-1]:
+                        xs = [p[0] for p in points[:-1]]
+                        zs = [p[1] for p in points[:-1]]
+                        width, depth = max(xs) - min(xs), max(zs) - min(zs)
+                        area = width * depth
+                        if 3.0 <= width <= 70.0 and 3.0 <= depth <= 70.0 and 12.0 <= area <= 2500.0:
+                            try:
+                                levels = float(tags.get("building:levels", 0))
+                            except (TypeError, ValueError):
+                                levels = 0.0
+                            try:
+                                height = float(str(tags.get("height", "")).replace(" m", "").replace("m", ""))
+                            except (TypeError, ValueError):
+                                height = 0.0
+                            if height <= 0:
+                                height = max(4.0, levels * 3.0) if levels > 0 else (7.0 if tags.get("building") in ("house", "detached", "residential") else 10.0)
+                            buildings.append({
+                                "center": [round((min(xs) + max(xs)) / 2, 2), round((min(zs) + max(zs)) / 2, 2)],
+                                "size": [round(width, 2), round(depth, 2)],
+                                "height": round(min(height, 45.0), 1),
+                                "kind": tags.get("building", "yes"),
+                            })
+                print(f"OSM: {len(roads)} carreteras y {len(buildings)} edificios.")
+                return roads, buildings
+            except Exception as exc:
+                last_error = exc
+                print(f"Overpass {endpoint} intento {attempt + 1}: {exc}")
+                time.sleep(2 + attempt * 3)
+    print(f"AVISO: Overpass no disponible ({last_error}); se conservará la ruta real de OSRM.")
+    return [], []
+
+def fetch_osrm_route():
+    coordinates = ";".join(f"{lon},{lat}" for _, lat, lon in STOPS)
+    url = (
+        "https://router.project-osrm.org/route/v1/driving/" + coordinates
+        + "?overview=full&geometries=geojson&steps=false"
+    )
+    payload = request_json(url, timeout=90)
+    routes = payload.get("routes", [])
+    if not routes:
+        raise RuntimeError(f"OSRM no devolvió ruta: {payload}")
+    raw = routes[0]["geometry"]["coordinates"]
+    route = [to_local(lat, lon) for lon, lat in raw]
+    print(f"OSRM: ruta real de {len(route)} puntos, {routes[0]['distance'] / 1000:.1f} km.")
+    return route, routes[0]["distance"]
+
+def fetch_elevation_grid():
+    coords = []
+    for row in range(GRID_H):
+        lat = MIN_LAT + (MAX_LAT - MIN_LAT) * row / (GRID_H - 1)
+        for col in range(GRID_W):
+            lon = MIN_LON + (MAX_LON - MIN_LON) * col / (GRID_W - 1)
+            coords.append((lat, lon))
+    values = []
+    for offset in range(0, len(coords), 100):
+        batch = coords[offset:offset + 100]
+        query = urllib.parse.urlencode({
+            "latitude": ",".join(f"{lat:.6f}" for lat, _ in batch),
+            "longitude": ",".join(f"{lon:.6f}" for _, lon in batch),
+        })
+        payload = request_json("https://api.open-meteo.com/v1/elevation?" + query, timeout=45)
+        chunk = payload.get("elevation")
+        if not isinstance(chunk, list) or len(chunk) != len(batch):
+            raise RuntimeError("Respuesta de elevación incompleta de Open-Meteo.")
+        values.extend(float(v) for v in chunk)
+        print(f"Elevación Copernicus: {len(values)}/{len(coords)} puntos.")
+        time.sleep(0.15)
+    return values
+
+def main():
+    out = Path(__file__).resolve().parent / "map_data.json"
+    roads, buildings = overpass_roads_and_buildings()
+    route, route_distance = fetch_osrm_route()
+    if not roads:
+        roads = [{"type": "primary", "name": "Ruta principal Cantabria", "points": route}]
+    elevations = fetch_elevation_grid()
+    min_x, min_z = to_local(MIN_LAT, MIN_LON)
+    max_x, max_z = to_local(MAX_LAT, MAX_LON)
+    data = {
+        "source": "OpenStreetMap contributors; Copernicus DEM GLO-90 via Open-Meteo; OSRM",
+        "origin": [ORIGIN_LAT, ORIGIN_LON],
+        "bounds": [min_x, min_z, max_x, max_z],
+        "grid": {"width": GRID_W, "height": GRID_H, "elevations": elevations},
+        "roads": roads,
+        "buildings": buildings,
+        "route": route,
+        "route_distance_m": round(route_distance, 1),
+        "places": [{"name": name, "position": list(to_local(lat, lon))} for name, lat, lon in STOPS],
+        "start": list(to_local(STOPS[0][1], STOPS[0][2])),
+    }
+    out.write_text(json.dumps(data, separators=(",", ":"), ensure_ascii=False), encoding="utf-8")
+    print(f"Mapa guardado: {out} ({out.stat().st_size / 1024:.0f} KB)")
+
+if __name__ == "__main__":
+    main()
