@@ -1099,7 +1099,7 @@ func _build_car() -> void:
             var tyre_material := StandardMaterial3D.new()
             tyre_material.albedo_color = Color(0.018, 0.021, 0.025)
             tyre_material.roughness = 0.96
-            tyre.mesh.surface_set_material(0, tyre_material)
+            tyre.material_override = tyre_material
             wheel_node.add_child(tyre)
             var rim := MeshInstance3D.new()
             var rim_mesh := CylinderMesh.new()
@@ -1153,6 +1153,8 @@ func _build_ui() -> void:
     speed_label.add_theme_font_size_override("font_size", 34)
     speed_label.add_theme_color_override("font_color", Color(1.0, 0.88, 0.24))
     hud_root.add_child(speed_label)
+    respawn_button = _make_button(hud_root, "REAPARECER", false, 26.0, 112.0, 210.0, 168.0)
+    respawn_button.pressed.connect(_respawn_vehicle)
     sensor_button = _make_button(hud_root, "GIRO OFF", true, -206.0, 18.0, -94.0, 74.0)
     sensor_button.pressed.connect(_toggle_sensor)
     var calibrate := _make_button(hud_root, "CALIBRAR", true, -206.0, 82.0, -94.0, 136.0)
@@ -1162,6 +1164,9 @@ func _build_ui() -> void:
     var left_button := _make_button(hud_root, "◀", false, 24.0, -126.0, 144.0, -22.0)
     left_button.button_down.connect(func(): left_pressed = true)
     left_button.button_up.connect(func(): left_pressed = false)
+    var handbrake_button := _make_button(hud_root, "DRIFT", false, 24.0, -204.0, 144.0, -140.0)
+    handbrake_button.button_down.connect(func(): handbrake_pressed = true)
+    handbrake_button.button_up.connect(func(): handbrake_pressed = false)
     var right_button := _make_button(hud_root, "▶", false, 154.0, -126.0, 274.0, -22.0)
     right_button.button_down.connect(func(): right_pressed = true)
     right_button.button_up.connect(func(): right_pressed = false)
@@ -1277,6 +1282,24 @@ func _start_game() -> void:
     accelerate_pressed = false
     brake_pressed = false
 
+func _respawn_vehicle() -> void:
+    if car == null:
+        return
+    car.position = last_safe_position
+    car.position.y = _terrain_height(car.position.x, car.position.z) + 0.32
+    car.rotation.y = last_safe_yaw
+    speed = 0.0
+    lateral_speed = 0.0
+    steering = 0.0
+    yaw_rate = 0.0
+    crash_timer = 0.0
+    handbrake_pressed = false
+    status_label.text = current_place + " · REAPARECIDO"
+    speed_label.text = "0 km/h"
+    if follow_camera != null:
+        var yaw := car.rotation.y
+        follow_camera.position = car.position + Vector3(-sin(yaw) * 10.0, 5.0, -cos(yaw) * 10.0)
+        follow_camera.look_at(car.position + Vector3(sin(yaw) * 8.0, 1.0, cos(yaw) * 8.0), Vector3.UP)
 func _pause_game() -> void:
     if not game_started:
         return
@@ -1441,8 +1464,7 @@ func _collides_with_building(position: Vector3) -> bool:
 func _physics_process_geo(delta: float) -> void:
     if car == null or not game_started or game_paused:
         return
-    if crash_timer > 0.0:
-        crash_timer = maxf(crash_timer - delta, 0.0)
+    crash_timer = maxf(crash_timer - delta, 0.0)
     var target_steer := 0.0
     if tilt_enabled:
         target_steer = _read_tilt_steering()
@@ -1450,45 +1472,79 @@ func _physics_process_geo(delta: float) -> void:
         target_steer = -1.0
     if right_pressed or Input.is_key_pressed(KEY_D) or Input.is_key_pressed(KEY_RIGHT):
         target_steer = 1.0
-    steering = move_toward(steering, target_steer, delta * 5.5)
-    var gas := accelerate_pressed or Input.is_key_pressed(KEY_W) or Input.is_key_pressed(KEY_UP)
+    var steering_response := 3.8 if handbrake_pressed else 3.0
+    steering = move_toward(steering, target_steer, delta * steering_response)
+    var throttle := accelerate_pressed or Input.is_key_pressed(KEY_W) or Input.is_key_pressed(KEY_UP)
     var brake := brake_pressed or Input.is_key_pressed(KEY_S) or Input.is_key_pressed(KEY_DOWN)
-    if gas:
-        speed = minf(speed + 9.5 * delta, MAX_SPEED)
+    # Tracción longitudinal, resistencia aerodinámica y frenada con marcha atrás.
+    if throttle:
+        if speed < -0.4:
+            speed = move_toward(speed, 0.0, 13.0 * delta)
+        else:
+            var power_factor := 1.0 - 0.48 * clampf(speed / MAX_SPEED, 0.0, 1.0)
+            speed = minf(speed + 8.6 * power_factor * delta, MAX_SPEED)
     else:
-        speed = maxf(speed - 1.7 * delta, 0.0)
+        var air_drag := 0.08 + 0.0009 * speed * speed
+        speed = move_toward(speed, 0.0, air_drag * delta)
     if brake:
-        speed = maxf(speed - 20.0 * delta, 0.0)
-    # La dirección depende del jugador y de la velocidad: nunca se fuerza a seguir la ruta.
-    if speed > 0.15:
-        var turn_rate := 1.15 * clampf(speed / MAX_SPEED, 0.0, 1.0)
-        car.rotation.y += steering * turn_rate * delta
+        if speed > 0.0:
+            speed = move_toward(speed, 0.0, 16.0 * delta)
+        else:
+            speed = maxf(speed - 5.5 * delta, -MAX_REVERSE_SPEED)
+    if handbrake_pressed:
+        speed = move_toward(speed, 0.0, 1.8 * delta)
+    # Dirección tipo Ackermann simplificada; a alta velocidad disminuye el ángulo máximo.
+    var speed_ratio := clampf(absf(speed) / MAX_SPEED, 0.0, 1.0)
+    var max_steer_angle := lerpf(0.54, 0.145, speed_ratio)
+    var steering_angle := steering * max_steer_angle
+    yaw_rate = (speed / WHEELBASE) * tan(steering_angle)
+    car.rotation.y += yaw_rate * delta
     var forward := Vector3(sin(car.rotation.y), 0.0, cos(car.rotation.y))
-    var next_position := car.position + forward * speed * delta
-    next_position.y = _terrain_height(next_position.x, next_position.z) + 0.65
+    var right := Vector3(cos(car.rotation.y), 0.0, -sin(car.rotation.y))
+    var lateral_grip := 7.5 if handbrake_pressed else 24.0
+    lateral_speed = move_toward(lateral_speed, 0.0, lateral_grip * delta)
+    if handbrake_pressed and absf(speed) > 5.0:
+        lateral_speed += steering * absf(speed) * 0.19 * delta
+    var velocity := forward * speed + right * lateral_speed
+    var next_position := car.position + velocity * delta
+    next_position.y = _terrain_height(next_position.x, next_position.z) + 0.32
     if _collides_with_building(next_position):
-        speed = 0.0
-        crash_timer = 1.6
-        status_label.text = "¡CHOQUE! Edificio"
-        speed_label.text = "0 km/h"
+        speed = -speed * 0.16
+        lateral_speed *= -0.18
+        crash_timer = 2.0
+        status_label.text = "¡CHOQUE! · Pulsa REAPARECER"
+        speed_label.text = "%d km/h" % int(absf(speed) * 3.6)
         return
     car.position = next_position
     var road_info := _nearest_road_distance(Vector2(car.position.x, car.position.z))
     var road_distance := float(road_info["distance"])
     var road_width := float(road_info["width"])
-    var road_limit := maxf(road_width * 0.5 + 4.0, 7.0)
+    var road_limit := maxf(road_width * 0.5 + 5.0, 8.0)
     if road_distance > road_limit:
-        speed = move_toward(speed, 0.0, delta * 7.0)
-    elif road_distance > road_width * 0.5 + 1.4:
-        speed = move_toward(speed, minf(speed, 12.0), delta * 2.0)
+        speed = move_toward(speed, 0.0, delta * 10.0)
+        lateral_speed = move_toward(lateral_speed, 0.0, delta * 8.0)
+    elif road_distance > road_width * 0.5 + 1.3:
+        speed = move_toward(speed, signf(speed) * minf(absf(speed), 13.0), delta * 2.4)
+    else:
+        last_safe_position = car.position
+        last_safe_yaw = car.rotation.y
     current_place = _nearest_geo_place(car.position)
     if crash_timer > 0.0:
-        status_label.text = "¡CHOQUE!"
+        status_label.text = "¡CHOQUE! · Pulsa REAPARECER"
     elif road_distance > road_limit:
         status_label.text = current_place + " · Fuera de carretera"
+    elif handbrake_pressed and absf(lateral_speed) > 1.4:
+        status_label.text = current_place + " · DERRAPE"
     else:
         status_label.text = current_place
-    speed_label.text = "%d km/h" % int(speed * 3.6)
+    speed_label.text = "%d km/h" % int(absf(speed) * 3.6)
+    if car_visual != null:
+        car_visual.rotation.z = lerpf(car_visual.rotation.z, -steering * 0.045 * speed_ratio, delta * 4.0)
+        car_visual.rotation.x = lerpf(car_visual.rotation.x, -clampf(speed / MAX_SPEED, -1.0, 1.0) * 0.018, delta * 2.5)
+    for i in range(wheel_nodes.size()):
+        var wheel_node := wheel_nodes[i]
+        wheel_node.rotation.y = steering_angle if i % 2 == 1 else 0.0
+        wheel_node.rotate_object_local(Vector3.RIGHT, speed * delta / 0.43)
 func _physics_process(delta: float) -> void:
     if not game_started or game_paused:
         return
@@ -1529,10 +1585,13 @@ func _physics_process(delta: float) -> void:
 func _process(delta: float) -> void:
     if follow_camera != null and car != null:
         var yaw := car.rotation.y
-        var desired := car.position + Vector3(-sin(yaw) * 8.5, 4.6, -cos(yaw) * 8.5)
-        follow_camera.position = follow_camera.position.lerp(desired, clampf(delta * 4.0, 0.0, 1.0))
-        follow_camera.look_at(car.position + Vector3(sin(yaw) * 13.0, 1.0, cos(yaw) * 13.0), Vector3.UP)
-
+        var speed_factor := clampf(absf(speed) / MAX_SPEED, 0.0, 1.0)
+        var camera_back := lerpf(9.5, 13.5, speed_factor)
+        var camera_height := lerpf(4.9, 6.1, speed_factor)
+        var desired := car.position + Vector3(-sin(yaw) * camera_back, camera_height, -cos(yaw) * camera_back)
+        follow_camera.position = follow_camera.position.lerp(desired, clampf(delta * 3.6, 0.0, 1.0))
+        follow_camera.fov = lerpf(follow_camera.fov, lerpf(63.0, 73.0, speed_factor), clampf(delta * 2.2, 0.0, 1.0))
+        follow_camera.look_at(car.position + Vector3(sin(yaw) * 11.0, 1.0, cos(yaw) * 11.0), Vector3.UP)
 func _material(color: Color) -> StandardMaterial3D:
     var material := StandardMaterial3D.new()
     material.albedo_color = color
