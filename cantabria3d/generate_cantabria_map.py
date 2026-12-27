@@ -35,7 +35,7 @@ STOPS = [
 def request_json(url: str, data: bytes | None = None, timeout: int = 120):
     req = urllib.request.Request(
         url, data=data,
-        headers={"User-Agent": USER_AGENT, "Accept": "application/json"},
+        headers={"User-Agent": USER_AGENT, "Accept": "application/json", "Content-Type": "application/x-www-form-urlencoded"},
     )
     with urllib.request.urlopen(req, timeout=timeout) as response:
         return json.loads(response.read().decode("utf-8"))
