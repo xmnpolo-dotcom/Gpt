@@ -362,8 +362,8 @@ func _build_geo_trees() -> void:
             for j in range(3):
                 if positions.size() >= 900:
                     break
-                var x := center.x + rng.randf_range(24.0, 120.0) * side
-                var z := center.y + rng.randf_range(-100.0, 100.0)
+                var x: float = center.x + rng.randf_range(24.0, 120.0) * float(side)
+                var z: float = center.y + rng.randf_range(-100.0, 100.0)
                 var ground := _terrain_height(x, z)
                 if ground < 15.0:
                     continue
