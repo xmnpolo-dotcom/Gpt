@@ -209,7 +209,7 @@ func _set_loading_progress(value: float, message: String) -> void:
         return
     var progress := clampf(value, 0.0, 100.0)
     loading_bar.value = progress
-    loading_percent.text = "%d%%" % int(round(progress))
+    loading_percent.text = "%.1f%%" % progress
     var elapsed := maxf(0.0, float(Time.get_ticks_msec() - loading_started_msec) / 1000.0)
     var remaining := 0.0
     if progress > 0.5 and progress < 100.0:
@@ -529,8 +529,7 @@ func _update_geo_orthophoto_streaming(force: bool = false) -> void:
 func _build_geo_landcover() -> void:
     if not use_geo_map:
         return
-    # La ortofoto PNOA ya contiene los usos del suelo. No reconstruir encima
-    # una segunda malla gigante si esa textura está incluida en el APK.
+    # Si hay una ortofoto base, sus texturas ya representan el uso del suelo.
     if FileAccess.file_exists("res://pnoa_cantabria.jpg") or ResourceLoader.exists("res://pnoa_cantabria.jpg"):
         return
 
@@ -547,6 +546,12 @@ func _build_geo_landcover() -> void:
     surface.begin(Mesh.PRIMITIVE_TRIANGLES)
     var polygons_in_batch := 0
     var total := items.size()
+    const MAX_POLYGON_POINTS := 72
+    const MESH_BATCH_SIZE := 36
+    const YIELD_EVERY := 6
+
+    _set_loading_progress(52.0, "Preparando zonas verdes y agua...")
+    await get_tree().process_frame
 
     for item_index in range(total):
         var raw_item = items[item_index]
@@ -554,9 +559,9 @@ func _build_geo_landcover() -> void:
             var item: Dictionary = raw_item
             var raw_points: Array = item.get("points", [])
             if raw_points.size() >= 3:
-                # Simplificar los contornos más largos: basta para pintar
-                # manchas de bosque, pradera y agua y evita triangulaciones enormes.
-                var stride := maxi(1, int(ceil(float(raw_points.size()) / 180.0)))
+                # Los contornos de cobertura son visuales; limitar sus vértices
+                # evita una triangulación enorme sin tocar las ortofotos 4K.
+                var stride := maxi(1, int(ceil(float(raw_points.size()) / float(MAX_POLYGON_POINTS))))
                 var polygon := PackedVector2Array()
                 for point_index in range(0, raw_points.size(), stride):
                     var point = raw_points[point_index]
@@ -592,18 +597,20 @@ func _build_geo_landcover() -> void:
                             surface.add_vertex(Vector3(p2.x, _terrain_height(p2.x, p2.y) + 0.19, p2.y))
                         polygons_in_batch += 1
 
-        # No acumular toda la cartografía en una sola operación bloqueante.
-        if (item_index + 1) % 18 == 0 or item_index == total - 1:
+        # Publicar mallas pequeñas y ceder el hilo con frecuencia: el porcentaje
+        # y el contador siguen avanzando mientras se construyen las 10k+ zonas.
+        if polygons_in_batch >= MESH_BATCH_SIZE or item_index == total - 1:
             if polygons_in_batch > 0:
                 _commit_geo_landcover_batch(surface, land_material)
                 surface = SurfaceTool.new()
                 surface.begin(Mesh.PRIMITIVE_TRIANGLES)
                 polygons_in_batch = 0
 
+        if (item_index + 1) % YIELD_EVERY == 0 or item_index == total - 1:
             var stage_progress := 52.0 + 9.0 * float(item_index + 1) / float(total)
             _set_loading_progress(
                 stage_progress,
-                "Generando zonas verdes y agua (%d/%d)..." % [item_index + 1, total]
+                "Zonas verdes y agua: %d / %d" % [item_index + 1, total]
             )
             await get_tree().process_frame
 
