@@ -49,7 +49,7 @@ jobs:
           assert len(patches) >= 5, f"Solo se descargaron {len(patches)} ortofotos de detalle; se necesitan al menos cinco"
           for patch in patches:
               assert (Path("cantabria3d") / patch["file"]).is_file(), f"Falta la ortofoto local {patch['file']}"
-          for asset in ("cantabria_asphalt.png", "cantabria_paving.png", "cantabria_plaster.png", "cantabria_roof_tiles.png", "cantabria_gauge.png", "cantabria_needle.png", "cantabria_minimap.png"):
+          for asset in ("cantabria_asphalt.png", "cantabria_paving.png", "cantabria_plaster.png", "cantabria_roof_tiles.png", "cantabria_gauge.png", "cantabria_needle.png", "cantabria_minimap.png", "cantabria_leaves.png"):
               assert (Path("cantabria3d") / asset).is_file(), f"Falta el recurso gráfico {asset}"
           print(f"Mapa validado: {len(data['roads'])} carreteras, {len(data['buildings'])} edificios 3D, {len(data.get('landcover', []))} zonas de terreno y {len(data['route'])} puntos de ruta.")
           print("Texturas y velocímetro: asfalto, aceras, fachadas, tejas y HUD validados.")
