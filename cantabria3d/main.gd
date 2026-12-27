@@ -26,6 +26,9 @@ var tilt_enabled := false
 var tilt_center := 0.0
 var status_label: Label
 var speed_label: Label
+var rpm_label: Label
+var gear_label: Label
+var speed_needle: TextureRect
 var sensor_button: Button
 var current_place := "Los Corrales de Buelna"
 var rng := RandomNumberGenerator.new()
@@ -1265,11 +1268,76 @@ func _build_ui() -> void:
     status_label.add_theme_color_override("font_color", Color.WHITE)
     hud_root.add_child(status_label)
     speed_label = Label.new()
-    speed_label.position = Vector2(26.0, 55.0)
-    speed_label.size = Vector2(260.0, 50.0)
-    speed_label.add_theme_font_size_override("font_size", 34)
-    speed_label.add_theme_color_override("font_color", Color(1.0, 0.88, 0.24))
+    speed_label.anchor_left = 1.0
+    speed_label.anchor_right = 1.0
+    speed_label.anchor_top = 1.0
+    speed_label.anchor_bottom = 1.0
+    speed_label.offset_left = -192.0
+    speed_label.offset_top = -111.0
+    speed_label.offset_right = -48.0
+    speed_label.offset_bottom = -71.0
+    speed_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+    speed_label.add_theme_font_size_override("font_size", 30)
+    speed_label.add_theme_color_override("font_color", Color(0.97, 0.98, 1.0))
+    speed_label.add_theme_color_override("font_shadow_color", Color(0.0, 0.0, 0.0, 0.9))
+    speed_label.add_theme_constant_override("shadow_offset_x", 2)
+    speed_label.add_theme_constant_override("shadow_offset_y", 2)
     hud_root.add_child(speed_label)
+    var gauge := TextureRect.new()
+    if ResourceLoader.exists("res://cantabria_gauge.png"):
+        gauge.texture = load("res://cantabria_gauge.png")
+    gauge.anchor_left = 1.0
+    gauge.anchor_right = 1.0
+    gauge.anchor_top = 1.0
+    gauge.anchor_bottom = 1.0
+    gauge.offset_left = -266.0
+    gauge.offset_top = -266.0
+    gauge.offset_right = -10.0
+    gauge.offset_bottom = -10.0
+    gauge.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+    gauge.mouse_filter = Control.MOUSE_FILTER_IGNORE
+    hud_root.add_child(gauge)
+    speed_needle = TextureRect.new()
+    if ResourceLoader.exists("res://cantabria_needle.png"):
+        speed_needle.texture = load("res://cantabria_needle.png")
+    speed_needle.anchor_left = 1.0
+    speed_needle.anchor_right = 1.0
+    speed_needle.anchor_top = 1.0
+    speed_needle.anchor_bottom = 1.0
+    speed_needle.offset_left = -266.0
+    speed_needle.offset_top = -266.0
+    speed_needle.offset_right = -10.0
+    speed_needle.offset_bottom = -10.0
+    speed_needle.pivot_offset = Vector2(128.0, 187.0)
+    speed_needle.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+    speed_needle.mouse_filter = Control.MOUSE_FILTER_IGNORE
+    hud_root.add_child(speed_needle)
+    rpm_label = Label.new()
+    rpm_label.anchor_left = 1.0
+    rpm_label.anchor_right = 1.0
+    rpm_label.anchor_top = 1.0
+    rpm_label.anchor_bottom = 1.0
+    rpm_label.offset_left = -190.0
+    rpm_label.offset_top = -77.0
+    rpm_label.offset_right = -48.0
+    rpm_label.offset_bottom = -55.0
+    rpm_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+    rpm_label.add_theme_font_size_override("font_size", 12)
+    rpm_label.add_theme_color_override("font_color", Color(0.68, 0.85, 0.91))
+    hud_root.add_child(rpm_label)
+    gear_label = Label.new()
+    gear_label.anchor_left = 1.0
+    gear_label.anchor_right = 1.0
+    gear_label.anchor_top = 1.0
+    gear_label.anchor_bottom = 1.0
+    gear_label.offset_left = -145.0
+    gear_label.offset_top = -45.0
+    gear_label.offset_right = -94.0
+    gear_label.offset_bottom = -24.0
+    gear_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+    gear_label.add_theme_font_size_override("font_size", 16)
+    gear_label.add_theme_color_override("font_color", Color(1.0, 0.88, 0.22))
+    hud_root.add_child(gear_label)
     respawn_button = _make_button(hud_root, "REAPARECER", false, 26.0, 112.0, 210.0, 168.0)
     respawn_button.pressed.connect(_respawn_vehicle)
     sensor_button = _make_button(hud_root, "GIRO OFF", true, -206.0, 18.0, -94.0, 74.0)
@@ -1630,7 +1698,7 @@ func _physics_process_geo(delta: float) -> void:
         lateral_speed *= -0.18
         crash_timer = 2.0
         status_label.text = "¡CHOQUE! · Pulsa REAPARECER"
-        speed_label.text = "%d km/h" % int(absf(speed) * 3.6)
+        speed_label.text = "%d" % int(absf(speed) * 3.6)
         return
     car.position = next_position
     var road_info := _nearest_road_distance(Vector2(car.position.x, car.position.z))
@@ -1654,7 +1722,18 @@ func _physics_process_geo(delta: float) -> void:
         status_label.text = current_place + " · DERRAPE"
     else:
         status_label.text = current_place
-    speed_label.text = "%d km/h" % int(absf(speed) * 3.6)
+    var speed_kmh := absf(speed) * 3.6
+    speed_label.text = "%d" % int(speed_kmh)
+    var gear := 1 if speed_kmh < 35.0 else (2 if speed_kmh < 70.0 else (3 if speed_kmh < 110.0 else (4 if speed_kmh < 155.0 else (5 if speed_kmh < 205.0 else 6))))
+    var rpm := 850 + int(fmod(speed_kmh * 78.0 / float(gear), 6200.0))
+    if throttle:
+        rpm = mini(6900, rpm + 500)
+    if rpm_label != null:
+        rpm_label.text = "RPM %04d" % rpm
+    if gear_label != null:
+        gear_label.text = "R" if speed < -0.4 else ("N" if absf(speed) < 0.5 else str(gear))
+    if speed_needle != null:
+        speed_needle.rotation = deg_to_rad(-135.0 + clampf(speed_kmh / 260.0, 0.0, 1.0) * 270.0)
     if car_visual != null:
         car_visual.rotation.z = lerpf(car_visual.rotation.z, -steering * 0.045 * speed_ratio, delta * 4.0)
         car_visual.rotation.x = lerpf(car_visual.rotation.x, -clampf(speed / MAX_SPEED, -1.0, 1.0) * 0.018, delta * 2.5)
