@@ -56,6 +56,14 @@ jobs:
           print(f"Ortofoto PNOA general: integrada. Parches locales de mayor resolución: {len(patches)}.")
           PY
 
+      - name: Download realistic CC0 sedan model
+        run: |
+          mkdir -p cantabria3d/vehicles
+          curl --fail --location --retry 3 --connect-timeout 25 --max-time 180 \
+            "https://cdn.mint.gg/owned-artifacts/a60a5a2cef62fb81063937cdadca51d8dce06bd6f2336c466f22bbfd9282a922" \
+            -o cantabria3d/vehicles/realistic-modern-car.glb
+          test "$(stat -c %s cantabria3d/vehicles/realistic-modern-car.glb)" -gt 1000000
+
       - name: Install Godot 4.3 and export templates
         uses: chickensoft-games/setup-godot@v1
         with:

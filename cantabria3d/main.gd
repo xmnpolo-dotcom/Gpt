@@ -1319,7 +1319,21 @@ func _build_car() -> void:
     add_child(car)
     car_visual = Node3D.new()
     car.add_child(car_visual)
-    # Carrocería esculpida por secciones: capó bajo, aletas y cola estrecha.
+    # Prefer the imported textured CC0 sedan. Keep the procedural body as a fallback.
+    var realistic_car_path := "res://vehicles/realistic-modern-car.glb"
+    if ResourceLoader.exists(realistic_car_path):
+        var imported_scene := load(realistic_car_path) as PackedScene
+        if imported_scene != null:
+            var imported_car := imported_scene.instantiate() as Node3D
+            if imported_car != null:
+                imported_car.scale = Vector3(2.2, 2.2, 2.2)
+                imported_car.position = Vector3(0.0, 0.68, 0.0)
+                car_visual.add_child(imported_car)
+                wheel_nodes.clear()
+                last_safe_position = car.position
+                last_safe_yaw = car.rotation.y
+                return
+    # Fallback procedural body if the external GLB is unavailable.
     var hull := SurfaceTool.new()
     hull.begin(Mesh.PRIMITIVE_TRIANGLES)
     var zs := [-2.24, -1.72, -0.72, 0.42, 1.42, 2.18]
