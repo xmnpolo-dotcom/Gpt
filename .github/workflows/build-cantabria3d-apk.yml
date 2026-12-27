@@ -181,7 +181,10 @@ jobs:
       - name: Verify resource-only Android export preset
         run: |
           grep -F 'export_filter="all_resources"' cantabria3d/export_presets.cfg
-          grep -F 'include_filter="map_data.json"' cantabria3d/export_presets.cfg
+          grep -F 'include_filter="map_data.json,vehicles/catalog.json,vehicles/*.glb,world/manifest.json"' cantabria3d/export_presets.cfg
+          test -f cantabria3d/WorldPackageManager.gd
+          test -f cantabria3d/world/manifest.json
+          python3 -m json.tool cantabria3d/world/manifest.json > /dev/null
 
       - name: Import and validate project
         working-directory: cantabria3d
