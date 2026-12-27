@@ -131,6 +131,9 @@ func _build_geo_terrain() -> void:
     var min_z := float(bounds[1])
     var max_x := float(bounds[2])
     var max_z := float(bounds[3])
+    var pnoa_texture: Texture2D = null
+    if ResourceLoader.exists("res://pnoa_cantabria.jpg"):
+        pnoa_texture = load("res://pnoa_cantabria.jpg") as Texture2D
     var chunk_cells := 96
     for z_start in range(0, height - 1, chunk_cells):
         var z_end := mini(z_start + chunk_cells, height - 1)
@@ -152,17 +155,28 @@ func _build_geo_terrain() -> void:
                     var p01 := Vector3(x0, h01, z1)
                     var p10 := Vector3(x1, h10, z0)
                     var p11 := Vector3(x1, h11, z1)
+                    surface.set_uv(Vector2(float(x) / float(width - 1), 1.0 - float(z) / float(height - 1)))
                     surface.set_color(_terrain_color(h00)); surface.add_vertex(p00)
+                    surface.set_uv(Vector2(float(x) / float(width - 1), 1.0 - float(z + 1) / float(height - 1)))
                     surface.set_color(_terrain_color(h01)); surface.add_vertex(p01)
+                    surface.set_uv(Vector2(float(x + 1) / float(width - 1), 1.0 - float(z) / float(height - 1)))
                     surface.set_color(_terrain_color(h10)); surface.add_vertex(p10)
+                    surface.set_uv(Vector2(float(x + 1) / float(width - 1), 1.0 - float(z) / float(height - 1)))
                     surface.set_color(_terrain_color(h10)); surface.add_vertex(p10)
+                    surface.set_uv(Vector2(float(x) / float(width - 1), 1.0 - float(z + 1) / float(height - 1)))
                     surface.set_color(_terrain_color(h01)); surface.add_vertex(p01)
+                    surface.set_uv(Vector2(float(x + 1) / float(width - 1), 1.0 - float(z + 1) / float(height - 1)))
                     surface.set_color(_terrain_color(h11)); surface.add_vertex(p11)
             surface.generate_normals()
             var terrain_chunk := MeshInstance3D.new()
             terrain_chunk.mesh = surface.commit()
             var material := StandardMaterial3D.new()
-            material.vertex_color_use_as_albedo = true
+            if pnoa_texture != null:
+                material.albedo_texture = pnoa_texture
+                material.vertex_color_use_as_albedo = false
+                material.texture_filter = BaseMaterial3D.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS_ANISOTROPIC
+            else:
+                material.vertex_color_use_as_albedo = true
             material.cull_mode = BaseMaterial3D.CULL_DISABLED
             material.roughness = 1.0
             terrain_chunk.material_override = material
@@ -242,6 +256,8 @@ func _build_terrain() -> void:
 
 func _build_geo_landcover() -> void:
     if not use_geo_map:
+        return
+    if ResourceLoader.exists("res://pnoa_cantabria.jpg"):
         return
     var surface := SurfaceTool.new()
     surface.begin(Mesh.PRIMITIVE_TRIANGLES)
@@ -842,7 +858,7 @@ func _build_ui() -> void:
     gas_button.button_down.connect(func(): accelerate_pressed = true)
     gas_button.button_up.connect(func(): accelerate_pressed = false)
     var credit := Label.new()
-    credit.text = "© OpenStreetMap contributors · SRTM 1-arc-second / Tilezen AWS"
+    credit.text = "© IGN-CNIG · Ortofoto PNOA · © OpenStreetMap contributors · SRTM"
     credit.position = Vector2(26.0, -20.0)
     credit.anchor_top = 1.0
     credit.anchor_bottom = 1.0
