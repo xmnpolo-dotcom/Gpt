@@ -44,8 +44,13 @@ jobs:
           assert len(data.get("landcover", [])) > 0, "No se descargaron zonas verdes/agua"
           assert data["grid"]["width"] >= 700 and data["grid"]["height"] >= 500, "El relieve tiene resolución insuficiente"
           assert len(data.get("grid", {}).get("elevations", [])) == data["grid"]["width"] * data["grid"]["height"], "La malla de elevación está incompleta"
+          assert data.get("has_pnoa_orthophoto") and Path("cantabria3d/pnoa_cantabria.jpg").is_file(), "No se descargó la ortofoto PNOA general"
+          patches = data.get("pnoa_patches", [])
+          assert len(patches) >= 5, f"Solo se descargaron {len(patches)} ortofotos de detalle; se necesitan al menos cinco"
+          for patch in patches:
+              assert (Path("cantabria3d") / patch["file"]).is_file(), f"Falta la ortofoto local {patch['file']}"
           print(f"Mapa validado: {len(data['roads'])} carreteras, {len(data['buildings'])} edificios 3D, {len(data.get('landcover', []))} zonas de terreno y {len(data['route'])} puntos de ruta.")
-          print(f"Ortofoto aérea PNOA: {'integrada' if data.get('has_pnoa_orthophoto') else 'no disponible; se usa el relieve sombreado'}.")
+          print(f"Ortofoto PNOA general: integrada. Parches locales de mayor resolución: {len(patches)}.")
           PY
 
       - name: Install Godot 4.3 and export templates
