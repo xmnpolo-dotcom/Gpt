@@ -197,6 +197,9 @@ func _build_terrain() -> void:
     add_child(terrain)
 
 func _build_road() -> void:
+    if use_geo_map:
+        _build_geo_roads()
+        return
     var asphalt := _material(Color(0.105, 0.115, 0.12))
     var white := _material(Color(0.92, 0.92, 0.84))
     for i in range(int(560.0 / ROAD_STEP)):
@@ -226,7 +229,71 @@ func _build_road() -> void:
             marking.rotation.y = angle
             add_child(marking)
 
+func _road_width(kind: String) -> float:
+    match kind:
+        "motorway", "motorway_link":
+            return 12.0
+        "trunk", "trunk_link":
+            return 10.0
+        "primary", "primary_link":
+            return 9.0
+        "secondary", "secondary_link":
+            return 7.5
+        "tertiary", "tertiary_link":
+            return 6.5
+        "unclassified", "residential", "living_street":
+            return 5.5
+        _:
+            return 4.5
+
+func _build_geo_roads() -> void:
+    var surface := SurfaceTool.new()
+    surface.begin(Mesh.PRIMITIVE_TRIANGLES)
+    for road in geo_data.get("roads", []):
+        var points: Array = road.get("points", [])
+        if points.size() < 2:
+            continue
+        var kind := str(road.get("type", "residential"))
+        var width := _road_width(kind)
+        var color := Color(0.13, 0.14, 0.15)
+        if kind in ["motorway", "motorway_link", "trunk", "trunk_link"]:
+            color = Color(0.20, 0.19, 0.18)
+        for i in range(points.size() - 1):
+            var a := Vector2(float(points[i][0]), float(points[i][1]))
+            var b := Vector2(float(points[i + 1][0]), float(points[i + 1][1]))
+            var direction := b - a
+            if direction.length() < 0.5:
+                continue
+            direction = direction.normalized()
+            var side := Vector2(-direction.y, direction.x) * (width * 0.5)
+            var al := a + side
+            var ar := a - side
+            var bl := b + side
+            var br := b - side
+            var v1 := Vector3(al.x, _terrain_height(al.x, al.y) + 0.35, al.y)
+            var v2 := Vector3(ar.x, _terrain_height(ar.x, ar.y) + 0.35, ar.y)
+            var v3 := Vector3(bl.x, _terrain_height(bl.x, bl.y) + 0.35, bl.y)
+            var v4 := Vector3(br.x, _terrain_height(br.x, br.y) + 0.35, br.y)
+            surface.set_color(color); surface.add_vertex(v1)
+            surface.set_color(color); surface.add_vertex(v3)
+            surface.set_color(color); surface.add_vertex(v2)
+            surface.set_color(color); surface.add_vertex(v2)
+            surface.set_color(color); surface.add_vertex(v3)
+            surface.set_color(color); surface.add_vertex(v4)
+    surface.generate_normals()
+    var road_mesh := MeshInstance3D.new()
+    road_mesh.mesh = surface.commit()
+    var road_material := StandardMaterial3D.new()
+    road_material.vertex_color_use_as_albedo = true
+    road_material.cull_mode = BaseMaterial3D.CULL_DISABLED
+    road_material.roughness = 0.96
+    road_mesh.material_override = road_material
+    add_child(road_mesh)
+
 func _build_villages() -> void:
+    if use_geo_map:
+        _build_geo_villages()
+        return
     var places := [
         {"name": "Los Corrales de Buelna", "z": -220.0},
         {"name": "Torrelavega", "z": -145.0},
