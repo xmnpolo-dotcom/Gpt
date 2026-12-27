@@ -55,6 +55,7 @@ func _ready() -> void:
     get_viewport().screen_space_aa = Viewport.SCREEN_SPACE_AA_FXAA
     _build_environment()
     _build_terrain()
+    _build_geo_orthophoto_patches()
     _build_geo_landcover()
     _build_road()
     _build_villages()
@@ -255,6 +256,58 @@ func _build_terrain() -> void:
     terrain.material_override = material
     add_child(terrain)
 
+func _build_geo_orthophoto_patches() -> void:
+    if not use_geo_map:
+        return
+    var patches: Array = geo_data.get("pnoa_patches", [])
+    for patch in patches:
+        var filename := str(patch.get("file", ""))
+        if filename.is_empty():
+            continue
+        var path := "res://" + filename
+        if not ResourceLoader.exists(path):
+            continue
+        var texture := load(path) as Texture2D
+        if texture == null:
+            continue
+        var center: Array = patch.get("center", [])
+        var size: Array = patch.get("size", [])
+        if center.size() < 2 or size.size() < 2:
+            continue
+        var cx := float(center[0])
+        var cz := float(center[1])
+        var patch_width := float(size[0])
+        var patch_depth := float(size[1])
+        var steps := 32
+        var surface := SurfaceTool.new()
+        surface.begin(Mesh.PRIMITIVE_TRIANGLES)
+        for z in range(steps):
+            for x in range(steps):
+                var u0 := float(x) / float(steps)
+                var u1 := float(x + 1) / float(steps)
+                var v0 := float(z) / float(steps)
+                var v1 := float(z + 1) / float(steps)
+                var p00 := Vector2(cx - patch_width * 0.5 + u0 * patch_width, cz - patch_depth * 0.5 + v0 * patch_depth)
+                var p10 := Vector2(cx - patch_width * 0.5 + u1 * patch_width, cz - patch_depth * 0.5 + v0 * patch_depth)
+                var p01 := Vector2(cx - patch_width * 0.5 + u0 * patch_width, cz - patch_depth * 0.5 + v1 * patch_depth)
+                var p11 := Vector2(cx - patch_width * 0.5 + u1 * patch_width, cz - patch_depth * 0.5 + v1 * patch_depth)
+                surface.set_uv(Vector2(u0, 1.0 - v0)); surface.add_vertex(Vector3(p00.x, _terrain_height(p00.x, p00.y) + 0.12, p00.y))
+                surface.set_uv(Vector2(u0, 1.0 - v1)); surface.add_vertex(Vector3(p01.x, _terrain_height(p01.x, p01.y) + 0.12, p01.y))
+                surface.set_uv(Vector2(u1, 1.0 - v0)); surface.add_vertex(Vector3(p10.x, _terrain_height(p10.x, p10.y) + 0.12, p10.y))
+                surface.set_uv(Vector2(u1, 1.0 - v0)); surface.add_vertex(Vector3(p10.x, _terrain_height(p10.x, p10.y) + 0.12, p10.y))
+                surface.set_uv(Vector2(u0, 1.0 - v1)); surface.add_vertex(Vector3(p01.x, _terrain_height(p01.x, p01.y) + 0.12, p01.y))
+                surface.set_uv(Vector2(u1, 1.0 - v1)); surface.add_vertex(Vector3(p11.x, _terrain_height(p11.x, p11.y) + 0.12, p11.y))
+        surface.generate_normals()
+        var patch_mesh := MeshInstance3D.new()
+        patch_mesh.mesh = surface.commit()
+        var material := StandardMaterial3D.new()
+        material.albedo_texture = texture
+        material.texture_filter = BaseMaterial3D.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS_ANISOTROPIC
+        material.roughness = 1.0
+        material.cull_mode = BaseMaterial3D.CULL_DISABLED
+        patch_mesh.material_override = material
+        patch_mesh.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+        add_child(patch_mesh)
 func _build_geo_landcover() -> void:
     if not use_geo_map:
         return
