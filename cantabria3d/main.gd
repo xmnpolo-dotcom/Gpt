@@ -152,14 +152,15 @@ func _build_geo_terrain() -> void:
     if ResourceLoader.exists("res://pnoa_cantabria.jpg"):
         pnoa_texture = load("res://pnoa_cantabria.jpg") as Texture2D
     var chunk_cells := 96
+    var terrain_sample_step := 2
     for z_start in range(0, height - 1, chunk_cells):
         var z_end := mini(z_start + chunk_cells, height - 1)
         for x_start in range(0, width - 1, chunk_cells):
             var x_end := mini(x_start + chunk_cells, width - 1)
             var surface := SurfaceTool.new()
             surface.begin(Mesh.PRIMITIVE_TRIANGLES)
-            for z in range(z_start, z_end):
-                for x in range(x_start, x_end):
+            for z in range(z_start, z_end, terrain_sample_step):
+                for x in range(x_start, x_end, terrain_sample_step):
                     var x0 := lerpf(min_x, max_x, float(x) / float(width - 1))
                     var x1 := lerpf(min_x, max_x, float(x + 1) / float(width - 1))
                     var z0 := lerpf(min_z, max_z, float(z) / float(height - 1))
@@ -458,7 +459,10 @@ func _build_geo_roads() -> void:
     var guardrails := SurfaceTool.new()
     guardrails.begin(Mesh.PRIMITIVE_TRIANGLES)
     var guardrail_posts: Array[Vector3] = []
-    for road in geo_data.get("roads", []):
+    var road_data: Array = geo_data.get("roads", [])
+    var road_count := mini(road_data.size(), 12000)
+    for road_index in range(road_count):
+        var road: Dictionary = road_data[road_index]
         var points: Array = road.get("points", [])
         if points.size() < 2:
             continue
@@ -652,7 +656,7 @@ func _build_geo_villages() -> void:
     var batch_size := 5000.0
     var batches: Dictionary = {}
     collision_cells.clear()
-    var building_count := mini(buildings.size(), 10000)
+    var building_count := mini(buildings.size(), 1200)
     for i in range(building_count):
         var building: Dictionary = buildings[i]
         var center: Array = building.get("center", [])
@@ -726,13 +730,13 @@ func _build_geo_villages() -> void:
             if edge_length >= 5.5 and building_height >= 4.0:
                 var direction := edge / edge_length
                 var normal := Vector2(-direction.y, direction.x)
-                var window_count := mini(3, int(floor(edge_length / 5.0)))
+                var window_count := mini(2, int(floor(edge_length / 5.0)))
                 var levels := 1
                 var levels_raw := str(building.get("levels", ""))
                 if not levels_raw.is_empty():
-                    levels = clampi(int(round(float(levels_raw))), 1, 10)
+                    levels = clampi(int(round(float(levels_raw))), 1, 4)
                 else:
-                    levels = clampi(int(round(building_height / 3.0)), 1, 8)
+                    levels = clampi(int(round(building_height / 3.0)), 1, 4)
                 for floor_index in range(levels):
                     var wy := ground + 1.7 + float(floor_index) * 2.8
                     if wy + 0.6 > ground + building_height - 0.25:
