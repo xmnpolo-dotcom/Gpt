@@ -429,14 +429,16 @@ func _build_geo_roads() -> void:
     road_mesh.material_override = road_material
     add_child(road_mesh)
     markings.generate_normals()
-    var marking_mesh := MeshInstance3D.new()
-    marking_mesh.mesh = markings.commit()
-    var marking_material := StandardMaterial3D.new()
-    marking_material.vertex_color_use_as_albedo = true
-    marking_material.cull_mode = BaseMaterial3D.CULL_DISABLED
-    marking_material.roughness = 0.82
-    marking_mesh.material_override = marking_material
-    add_child(marking_mesh)
+    var marking_data: Mesh = markings.commit()
+    if marking_data != null and marking_data.get_surface_count() > 0:
+        var marking_mesh := MeshInstance3D.new()
+        marking_mesh.mesh = marking_data
+        var marking_material := StandardMaterial3D.new()
+        marking_material.vertex_color_use_as_albedo = true
+        marking_material.cull_mode = BaseMaterial3D.CULL_DISABLED
+        marking_material.roughness = 0.82
+        marking_mesh.material_override = marking_material
+        add_child(marking_mesh)
 func _add_surface_quad(surface: SurfaceTool, a: Vector3, b: Vector3, c: Vector3, d: Vector3, color: Color) -> void:
     surface.set_color(color); surface.add_vertex(a)
     surface.set_color(color); surface.add_vertex(b)
@@ -607,31 +609,40 @@ func _build_geo_villages() -> void:
         var wall_surface: SurfaceTool = batch["walls"]
         var roof_surface: SurfaceTool = batch["roofs"]
         var window_surface: SurfaceTool = batch["windows"]
-        var wall_mesh := MeshInstance3D.new()
-        wall_mesh.mesh = wall_surface.commit()
-        var wall_material := StandardMaterial3D.new()
-        wall_material.vertex_color_use_as_albedo = true
-        wall_material.roughness = 0.92
-        wall_material.cull_mode = BaseMaterial3D.CULL_DISABLED
-        wall_mesh.material_override = wall_material
-        add_child(wall_mesh)
-        var roof_mesh_instance := MeshInstance3D.new()
-        roof_mesh_instance.mesh = roof_surface.commit()
-        var roof_material := StandardMaterial3D.new()
-        roof_material.vertex_color_use_as_albedo = true
-        roof_material.roughness = 0.88
-        roof_material.cull_mode = BaseMaterial3D.CULL_DISABLED
-        roof_mesh_instance.material_override = roof_material
-        add_child(roof_mesh_instance)
-        var window_mesh_instance := MeshInstance3D.new()
-        window_mesh_instance.mesh = window_surface.commit()
-        var window_material := StandardMaterial3D.new()
-        window_material.vertex_color_use_as_albedo = true
-        window_material.roughness = 0.24
-        window_material.metallic = 0.08
-        window_material.cull_mode = BaseMaterial3D.CULL_DISABLED
-        window_mesh_instance.material_override = window_material
-        add_child(window_mesh_instance)
+
+        var wall_data: Mesh = wall_surface.commit()
+        if wall_data != null and wall_data.get_surface_count() > 0:
+            var wall_mesh := MeshInstance3D.new()
+            wall_mesh.mesh = wall_data
+            var wall_material := StandardMaterial3D.new()
+            wall_material.vertex_color_use_as_albedo = true
+            wall_material.roughness = 0.92
+            wall_material.cull_mode = BaseMaterial3D.CULL_DISABLED
+            wall_mesh.material_override = wall_material
+            add_child(wall_mesh)
+
+        var roof_data: Mesh = roof_surface.commit()
+        if roof_data != null and roof_data.get_surface_count() > 0:
+            var roof_mesh_instance := MeshInstance3D.new()
+            roof_mesh_instance.mesh = roof_data
+            var roof_material := StandardMaterial3D.new()
+            roof_material.vertex_color_use_as_albedo = true
+            roof_material.roughness = 0.88
+            roof_material.cull_mode = BaseMaterial3D.CULL_DISABLED
+            roof_mesh_instance.material_override = roof_material
+            add_child(roof_mesh_instance)
+
+        var window_data: Mesh = window_surface.commit()
+        if window_data != null and window_data.get_surface_count() > 0:
+            var window_mesh_instance := MeshInstance3D.new()
+            window_mesh_instance.mesh = window_data
+            var window_material := StandardMaterial3D.new()
+            window_material.vertex_color_use_as_albedo = true
+            window_material.roughness = 0.24
+            window_material.metallic = 0.08
+            window_material.cull_mode = BaseMaterial3D.CULL_DISABLED
+            window_mesh_instance.material_override = window_material
+            add_child(window_mesh_instance)
 func _build_geo_trees() -> void:
     if route_points.size() < 2:
         return
