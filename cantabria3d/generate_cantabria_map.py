@@ -132,7 +132,7 @@ def overpass_roads_and_buildings():
                                 "levels": tags.get("building:levels", ""),
                                 "min_height": tags.get("min_height", "0"),
                                 "kind": tags.get("building", "yes"),
-                                "roof_shape": tags.get("roof:shape", "flat"),
+                                "roof_shape": tags.get("roof:shape", "gabled" if tags.get("building") in ("house", "detached", "residential") else "flat"),
                                 "roof_height": tags.get("roof:height", ""),
                                 "roof_colour": tags.get("roof:colour", tags.get("roof:color", "")),
                                 "facade_colour": tags.get("building:colour", tags.get("building:color", "")),
