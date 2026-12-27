@@ -295,6 +295,53 @@ def download_pnoa_orthophoto(output_path: Path) -> bool:
     mosaic.save(output_path, format="JPEG", quality=88, optimize=True, progressive=True)
     print(f"Mosaico aéreo PNOA guardado: {output_path} ({output_path.stat().st_size / 1024 / 1024:.1f} MB)")
     return True
+def download_pnoa_detail_patches(output_dir: Path):
+    """Download sharper 2.2 km PNOA patches around the requested towns."""
+    output_dir.mkdir(parents=True, exist_ok=True)
+    patches = []
+    patch_size_m = 2200.0
+    half = patch_size_m * 0.5
+    endpoint = "https://www.ign.es/wms-inspire/pnoa-ma"
+    for index, (name, lat, lon) in enumerate(STOPS):
+        center_x, center_y = _web_mercator(lat, lon)
+        params = urllib.parse.urlencode({
+            "SERVICE": "WMS", "REQUEST": "GetMap", "VERSION": "1.3.0",
+            "LAYERS": "OI.OrthoimageCoverage", "STYLES": "default",
+            "CRS": "EPSG:3857",
+            "BBOX": f"{center_x - half:.3f},{center_y - half:.3f},{center_x + half:.3f},{center_y + half:.3f}",
+            "WIDTH": "2048", "HEIGHT": "2048", "FORMAT": "image/jpeg",
+        })
+        url = endpoint + "?" + params
+        image = None
+        last_error = None
+        for attempt in range(4):
+            try:
+                req = urllib.request.Request(url, headers={"User-Agent": USER_AGENT, "Accept": "image/jpeg"})
+                with urllib.request.urlopen(req, timeout=180) as response:
+                    raw = response.read()
+                image = Image.open(BytesIO(raw)).convert("RGB")
+                if image.size != (2048, 2048):
+                    image = image.resize((2048, 2048), Image.Resampling.LANCZOS)
+                break
+            except Exception as exc:
+                last_error = exc
+                wait = 5 * (attempt + 1)
+                print(f"PNOA detalle {name}: reintento en {wait}s ({exc})")
+                time.sleep(wait)
+        if image is None:
+            print(f"AVISO: no se pudo descargar la ortofoto detallada de {name}: {last_error}")
+            continue
+        filename = f"pnoa_detalle_{index}.jpg"
+        image_path = output_dir / filename
+        image.save(image_path, format="JPEG", quality=90, optimize=True, progressive=True)
+        patches.append({
+            "name": name,
+            "center": list(to_local(lat, lon)),
+            "size": [patch_size_m, patch_size_m],
+            "file": filename,
+        })
+        print(f"PNOA alta resolución: {name} ({image_path.stat().st_size / 1024:.0f} KB).")
+    return patches
 def main():
     out = Path(__file__).resolve().parent / "map_data.json"
     roads, buildings, landcover = overpass_roads_and_buildings()
@@ -317,8 +364,10 @@ def main():
     if not roads:
         roads = [{"type": "primary", "name": "Ruta principal Cantabria", "points": route}]
     elevations = fetch_elevation_grid()
-    pnoa_path = Path(__file__).resolve().parent / "pnoa_cantabria.jpg"
+    output_dir = Path(__file__).resolve().parent
+    pnoa_path = output_dir / "pnoa_cantabria.jpg"
     has_pnoa = download_pnoa_orthophoto(pnoa_path)
+    pnoa_patches = download_pnoa_detail_patches(output_dir)
     min_x, min_z = to_local(MIN_LAT, MIN_LON)
     max_x, max_z = to_local(MAX_LAT, MAX_LON)
     data = {
@@ -330,6 +379,7 @@ def main():
         "buildings": buildings,
         "landcover": landcover,
         "has_pnoa_orthophoto": has_pnoa,
+        "pnoa_patches": pnoa_patches,
         "route": route,
         "route_distance_m": round(route_distance, 1),
         "places": [{"name": name, "position": list(to_local(lat, lon))} for name, lat, lon in STOPS],
