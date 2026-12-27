@@ -23,7 +23,7 @@ from pathlib import Path
 MIN_LAT, MAX_LAT = 43.205, 43.535
 MIN_LON, MAX_LON = -4.225, -3.615
 ORIGIN_LAT, ORIGIN_LON = 43.37, -3.92
-GRID_W, GRID_H = 128, 96
+GRID_W, GRID_H = 384, 288
 USER_AGENT = "VitaVehicle-Cantabria/0.2 (OpenStreetMap/Copernicus map build)"
 
 STOPS = [
@@ -224,6 +224,21 @@ def main():
     out = Path(__file__).resolve().parent / "map_data.json"
     roads, buildings = overpass_roads_and_buildings()
     route, route_distance = fetch_osrm_route()
+    # Keep real OSM buildings around the actual driving corridor, not an arbitrary
+    # first-N slice of Overpass IDs (which can leave the starting town empty).
+    route_samples = route[::max(1, len(route) // 500)]
+    if route and (not route_samples or route_samples[-1] != route[-1]):
+        route_samples.append(route[-1])
+    def distance_to_route(building):
+        cx, cz = building["center"]
+        return min((cx - rx) ** 2 + (cz - rz) ** 2 for rx, rz in route_samples)
+    buildings = [
+        b for b in buildings
+        if distance_to_route(b) <= 2200.0 ** 2
+    ]
+    buildings.sort(key=distance_to_route)
+    buildings = buildings[:10000]
+    print(f"Edificios OSM dentro del corredor de conducción: {len(buildings)}.")
     if not roads:
         roads = [{"type": "primary", "name": "Ruta principal Cantabria", "points": route}]
     elevations = fetch_elevation_grid()
