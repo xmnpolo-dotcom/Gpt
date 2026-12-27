@@ -37,7 +37,6 @@ BOUNDARY_RINGS = {"outer": [], "inner": []}
 # Ruta circular: costa oriental, Trasmiera, Besaya, costa occidental, Liébana y Campoo.
 STOPS = [
     ("Santander", 43.4620, -3.8100),
-    ("Castro Urdiales", 43.3833, -3.2160),
     ("Laredo", 43.4100, -3.4124),
     ("Santoña", 43.4430, -3.4577),
     ("Noja", 43.4890, -3.5230),
