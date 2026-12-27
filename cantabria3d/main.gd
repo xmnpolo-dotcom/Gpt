@@ -59,7 +59,7 @@ func _load_geo_map() -> void:
             route_length += _route_point(i - 1).distance_to(_route_point(i))
         route_distances.append(route_length)
     use_geo_map = route_points.size() >= 2 and route_length > 100.0
-    print("Mapa real de Cantabria cargado. Carreteras: ", geo_data.get("roads", []).size(), " Ruta: ", int(route_length), " m)
+    print("Mapa real de Cantabria cargado. Carreteras: ", geo_data.get("roads", []).size(), " Ruta: ", int(route_length), " m")
 
 func _route_point(index: int) -> Vector2:
     var p: Array = route_points[index]
