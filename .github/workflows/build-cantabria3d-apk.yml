@@ -12,29 +12,49 @@ permissions:
 
 jobs:
   export-android:
-    runs-on: ubuntu-latest
-    container:
-      image: barichello/godot-ci:4.3.0
+    runs-on: ubuntu-24.04
     steps:
       - name: Checkout
         uses: actions/checkout@v4
+
+      - name: Install Godot 4.3 and export templates
+        uses: chickensoft-games/setup-godot@v1
+        with:
+          version: 4.3.0
+          use-dotnet: false
+          include-templates: true
+
+      - name: Install Java and Android SDK
+        uses: android-actions/setup-android@v3
+
+      - name: Install Android platform and build tools
+        run: |
+          sdkmanager "platform-tools" "platforms;android-34" "build-tools;34.0.0"
+
+      - name: Configure Android SDK environment
+        run: |
+          echo "ANDROID_SDK_ROOT=$ANDROID_HOME" >> "$GITHUB_ENV"
+          echo "ANDROID_HOME=$ANDROID_HOME" >> "$GITHUB_ENV"
+
       - name: Prepare Android debug keystore
-        working-directory: cantabria3d
         run: |
           mkdir -p "$HOME/.android"
           if [ ! -f "$HOME/.android/debug.keystore" ]; then
             keytool -genkeypair -v -keystore "$HOME/.android/debug.keystore" -storepass android -alias androiddebugkey -keypass android -keyalg RSA -keysize 2048 -validity 10000 -dname "CN=Android Debug,O=Android,C=US"
           fi
+
       - name: Import and validate project
         working-directory: cantabria3d
         run: |
           mkdir -p build
           godot --headless --editor --path . --quit
+
       - name: Export Android ARM64 APK
         working-directory: cantabria3d
         run: |
           godot --headless --path . --export-debug "Android" build/VitaVehicle-Cantabria.apk
           test -s build/VitaVehicle-Cantabria.apk
+
       - name: Upload APK artifact
         uses: actions/upload-artifact@v4
         with:
