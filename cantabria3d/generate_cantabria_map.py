@@ -399,6 +399,21 @@ def generate_surface_textures(output_dir: Path):
             fp[x, y] = (max(0, min(255, base)), max(0, min(255, base - 4)), max(0, min(255, base - 12)))
     plaster.save(output_dir / "cantabria_plaster.png", optimize=True)
 
+    leaves = Image.new("RGBA", (size, size), (0, 0, 0, 0))
+    ld = ImageDraw.Draw(leaves)
+    leaf_palette = [(43, 91, 35, 245), (55, 112, 42, 245), (79, 126, 48, 245), (31, 78, 40, 245), (104, 139, 55, 235)]
+    for _ in range(900):
+        x = rng.randint(-10, size - 5)
+        y = rng.randint(-10, size - 5)
+        leaf_w = rng.randint(4, 10)
+        leaf_h = rng.randint(8, 17)
+        color = rng.choice(leaf_palette)
+        ld.ellipse((x, y, x + leaf_w, y + leaf_h), fill=color, outline=(23, 58, 28, 180), width=1)
+        if leaf_h >= 11:
+            vein_x = x + leaf_w // 2
+            ld.line((vein_x, y + 2, vein_x, y + leaf_h - 2), fill=(158, 177, 94, 180), width=1)
+    leaves.save(output_dir / "cantabria_leaves.png", optimize=True)
+
     roof = Image.new("RGB", (size, size))
     rp = roof.load()
     for y in range(size):
