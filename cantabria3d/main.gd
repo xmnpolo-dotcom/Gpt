@@ -297,60 +297,113 @@ func _build_geo_villages() -> void:
         var z := float(pos[1])
         _add_direction_sign(str(place.get("name", "Localidad")), Vector3(x, _terrain_height(x, z) + 3.0, z))
     var buildings: Array = geo_data.get("buildings", [])
-    var count := 0
-    for building in buildings:
-        if count >= 2000:
-            break
+    var count := mini(buildings.size(), 1800)
+    if count <= 0:
+        return
+    var body_mm := MultiMesh.new()
+    body_mm.transform_format = MultiMesh.TRANSFORM_3D
+    body_mm.use_colors = true
+    var cube := BoxMesh.new()
+    cube.size = Vector3.ONE
+    body_mm.mesh = cube
+    body_mm.instance_count = count
+    var roof_mm := MultiMesh.new()
+    roof_mm.transform_format = MultiMesh.TRANSFORM_3D
+    var roof_cube := BoxMesh.new()
+    roof_cube.size = Vector3.ONE
+    roof_mm.mesh = roof_cube
+    roof_mm.instance_count = count
+    for i in range(count):
+        var building: Dictionary = buildings[i]
         var center: Array = building.get("center", [])
         var size: Array = building.get("size", [])
         if center.size() < 2 or size.size() < 2:
+            body_mm.set_instance_transform(i, Transform3D(Basis.IDENTITY.scaled(Vector3.ZERO), Vector3.ZERO))
+            roof_mm.set_instance_transform(i, Transform3D(Basis.IDENTITY.scaled(Vector3.ZERO), Vector3.ZERO))
             continue
         var x := float(center[0])
         var z := float(center[1])
         var sx := clampf(float(size[0]), 3.0, 80.0)
         var sz := clampf(float(size[1]), 3.0, 80.0)
         var building_height := clampf(float(building.get("height", 7.0)), 3.0, 45.0)
-        _add_geo_building(Vector3(x, _terrain_height(x, z), z), Vector2(sx, sz), building_height, str(building.get("kind", "house")))
-        count += 1
-
-func _add_geo_building(at: Vector3, footprint: Vector2, height: float, kind: String) -> void:
-    var building := MeshInstance3D.new()
-    var mesh := BoxMesh.new()
-    mesh.size = Vector3(footprint.x, height, footprint.y)
-    building.mesh = mesh
-    var shade := 0.0
-    if kind in ["industrial", "warehouse", "commercial"]:
-        shade = 0.12
-    building.material_override = _material(Color(0.66 + shade, 0.62 + shade, 0.54 + shade))
-    building.position = at + Vector3(0.0, height * 0.5, 0.0)
-    add_child(building)
-    var roof := MeshInstance3D.new()
-    var roof_mesh := BoxMesh.new()
-    roof_mesh.size = Vector3(footprint.x + 0.15, 0.18, footprint.y + 0.15)
-    roof.mesh = roof_mesh
-    roof.material_override = _material(Color(0.31, 0.20, 0.16))
-    roof.position = at + Vector3(0.0, height + 0.08, 0.0)
-    add_child(roof)
+        var ground := _terrain_height(x, z)
+        var transform := Transform3D(Basis.IDENTITY.scaled(Vector3(sx, building_height, sz)), Vector3(x, ground + building_height * 0.5, z))
+        body_mm.set_instance_transform(i, transform)
+        var kind := str(building.get("kind", "house"))
+        var tint := Color(0.69, 0.64, 0.55)
+        if kind in ["industrial", "warehouse", "commercial"]:
+            tint = Color(0.68, 0.69, 0.67)
+        elif kind in ["apartments", "hotel"]:
+            tint = Color(0.73, 0.70, 0.62)
+        body_mm.set_instance_color(i, tint)
+        roof_mm.set_instance_transform(i, Transform3D(Basis.IDENTITY.scaled(Vector3(sx + 0.15, 0.18, sz + 0.15)), Vector3(x, ground + building_height + 0.08, z)))
+    var body_instance := MultiMeshInstance3D.new()
+    body_instance.multimesh = body_mm
+    var body_material := StandardMaterial3D.new()
+    body_material.vertex_color_use_as_albedo = true
+    body_material.roughness = 0.92
+    body_instance.material_override = body_material
+    add_child(body_instance)
+    var roof_instance := MultiMeshInstance3D.new()
+    roof_instance.multimesh = roof_mm
+    roof_instance.material_override = _material(Color(0.34, 0.21, 0.16))
+    add_child(roof_instance)
 
 func _build_geo_trees() -> void:
     if route_points.size() < 2:
         return
-    var made := 0
+    var positions: Array = []
+    var variants: Array = []
     for i in range(0, route_points.size(), 18):
-        if made >= 900:
+        if positions.size() >= 900:
             break
         var center := _route_point(i)
         for side in [-1.0, 1.0]:
             for j in range(3):
-                if made >= 900:
+                if positions.size() >= 900:
                     break
                 var x := center.x + rng.randf_range(24.0, 120.0) * side
                 var z := center.y + rng.randf_range(-100.0, 100.0)
-                if _terrain_height(x, z) < 15.0:
+                var ground := _terrain_height(x, z)
+                if ground < 15.0:
                     continue
-                _add_tree(Vector3(x, _terrain_height(x, z), z), made)
-                made += 1
-
+                positions.append(Vector3(x, ground, z))
+                variants.append(j % 3)
+    if positions.is_empty():
+        return
+    var trunk_mm := MultiMesh.new()
+    trunk_mm.transform_format = MultiMesh.TRANSFORM_3D
+    var trunk_mesh := CylinderMesh.new()
+    trunk_mesh.top_radius = 0.22
+    trunk_mesh.bottom_radius = 0.34
+    trunk_mesh.height = 3.6
+    trunk_mm.mesh = trunk_mesh
+    trunk_mm.instance_count = positions.size()
+    var crown_mm := MultiMesh.new()
+    crown_mm.transform_format = MultiMesh.TRANSFORM_3D
+    crown_mm.use_colors = true
+    var crown_mesh := SphereMesh.new()
+    crown_mesh.radius = 2.2
+    crown_mesh.height = 4.4
+    crown_mm.mesh = crown_mesh
+    crown_mm.instance_count = positions.size()
+    var greens := [Color(0.12, 0.30, 0.13), Color(0.16, 0.37, 0.17), Color(0.20, 0.34, 0.14)]
+    for i in range(positions.size()):
+        var at: Vector3 = positions[i]
+        trunk_mm.set_instance_transform(i, Transform3D(Basis.IDENTITY, at + Vector3(0.0, 1.8, 0.0)))
+        crown_mm.set_instance_transform(i, Transform3D(Basis.IDENTITY, at + Vector3(0.0, 4.0, 0.0)))
+        crown_mm.set_instance_color(i, greens[int(variants[i])])
+    var trunks := MultiMeshInstance3D.new()
+    trunks.multimesh = trunk_mm
+    trunks.material_override = _material(Color(0.29, 0.18, 0.10))
+    add_child(trunks)
+    var crowns := MultiMeshInstance3D.new()
+    crowns.multimesh = crown_mm
+    var crown_material := StandardMaterial3D.new()
+    crown_material.vertex_color_use_as_albedo = true
+    crown_material.roughness = 1.0
+    crowns.material_override = crown_material
+    add_child(crowns)
 func _nearest_geo_place(position: Vector3) -> String:
     var best_name := "Cantabria"
     var best_distance := INF
