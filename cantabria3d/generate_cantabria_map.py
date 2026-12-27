@@ -136,15 +136,15 @@ def overpass_roads_and_buildings():
                                 "facade_colour": tags.get("building:colour", tags.get("building:color", "")),
                                 "facade_material": tags.get("building:material", ""),
                             })
-                        elif ("landuse" in tags or "natural" in tags) and len(points) >= 4 and points[0] == points[-1]:
-                            xs = [p[0] for p in points[:-1]]
-                            zs = [p[1] for p in points[:-1]]
-                            width, depth = max(xs) - min(xs), max(zs) - min(zs)
-                            if width >= 15.0 and depth >= 15.0:
-                                landcover.append({
-                                    "kind": tags.get("landuse", tags.get("natural", "grass")),
-                                    "points": [[round(px, 2), round(pz, 2)] for px, pz in points[:-1]],
-                                })
+                    elif ("landuse" in tags or "natural" in tags) and len(points) >= 4 and points[0] == points[-1]:
+                        xs = [p[0] for p in points[:-1]]
+                        zs = [p[1] for p in points[:-1]]
+                        width, depth = max(xs) - min(xs), max(zs) - min(zs)
+                        if width >= 15.0 and depth >= 15.0:
+                            landcover.append({
+                                "kind": tags.get("landuse", tags.get("natural", "grass")),
+                                "points": [[round(px, 2), round(pz, 2)] for px, pz in points[:-1]],
+                            })
                 print(f"OSM: {len(roads)} carreteras, {len(buildings)} edificios y {len(landcover)} zonas de terreno.")
                 return roads, buildings, landcover
             except Exception as exc:
