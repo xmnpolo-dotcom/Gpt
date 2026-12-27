@@ -421,6 +421,16 @@ func _road_width(kind: String) -> float:
             return 4.8
         "living_street", "service":
             return 4.0
+        "cycleway":
+            return 2.2
+        "pedestrian":
+            return 3.0
+        "footway", "path":
+            return 1.6
+        "steps":
+            return 1.2
+        "track":
+            return 3.2
         _:
             return 4.5
 
@@ -429,41 +439,52 @@ func _build_geo_roads() -> void:
     surface.begin(Mesh.PRIMITIVE_TRIANGLES)
     var markings := SurfaceTool.new()
     markings.begin(Mesh.PRIMITIVE_TRIANGLES)
+    var sidewalks := SurfaceTool.new()
+    sidewalks.begin(Mesh.PRIMITIVE_TRIANGLES)
+    var curbs := SurfaceTool.new()
+    curbs.begin(Mesh.PRIMITIVE_TRIANGLES)
+    var paving_joints := SurfaceTool.new()
+    paving_joints.begin(Mesh.PRIMITIVE_TRIANGLES)
     for road in geo_data.get("roads", []):
         var points: Array = road.get("points", [])
         if points.size() < 2:
             continue
         var kind := str(road.get("type", "residential"))
         var width := _road_width(kind)
+        var is_walkway := kind in ["footway", "path", "pedestrian", "steps"]
         var color := Color(0.13, 0.14, 0.15)
         if kind in ["motorway", "motorway_link", "trunk", "trunk_link"]:
-            color = Color(0.19, 0.19, 0.19)
-        elif kind in ["residential", "living_street", "service"]:
+            color = Color(0.19, 0.19, 0.20)
+        elif kind in ["residential", "living_street", "service", "unclassified"]:
             color = Color(0.16, 0.17, 0.17)
+        elif is_walkway or kind == "cycleway":
+            color = Color(0.34, 0.34, 0.32)
         for i in range(points.size() - 1):
             var a := Vector2(float(points[i][0]), float(points[i][1]))
             var b := Vector2(float(points[i + 1][0]), float(points[i + 1][1]))
             var direction := b - a
             var segment_length := direction.length()
-            var cell_size := 500.0
-            var min_cell_x := int(floor(minf(a.x, b.x) / cell_size))
-            var max_cell_x := int(floor(maxf(a.x, b.x) / cell_size))
-            var min_cell_z := int(floor(minf(a.y, b.y) / cell_size))
-            var max_cell_z := int(floor(maxf(a.y, b.y) / cell_size))
-            for cell_x in range(min_cell_x, max_cell_x + 1):
-                for cell_z in range(min_cell_z, max_cell_z + 1):
-                    var cell_key := Vector2i(cell_x, cell_z)
-                    if not road_cells.has(cell_key):
-                        road_cells[cell_key] = []
-                    road_cells[cell_key].append({"a": a, "b": b, "width": width})
             if segment_length < 0.5:
                 continue
             direction = direction.normalized()
-            var side := Vector2(-direction.y, direction.x) * (width * 0.5)
-            var al := a + side
-            var ar := a - side
-            var bl := b + side
-            var br := b - side
+            var side := Vector2(-direction.y, direction.x)
+            if not is_walkway and kind not in ["cycleway", "track"]:
+                var cell_size := 500.0
+                var min_cell_x := int(floor(minf(a.x, b.x) / cell_size))
+                var max_cell_x := int(floor(maxf(a.x, b.x) / cell_size))
+                var min_cell_z := int(floor(minf(a.y, b.y) / cell_size))
+                var max_cell_z := int(floor(maxf(a.y, b.y) / cell_size))
+                for cell_x in range(min_cell_x, max_cell_x + 1):
+                    for cell_z in range(min_cell_z, max_cell_z + 1):
+                        var cell_key := Vector2i(cell_x, cell_z)
+                        if not road_cells.has(cell_key):
+                            road_cells[cell_key] = []
+                        road_cells[cell_key].append({"a": a, "b": b, "width": width})
+            var half_width := width * 0.5
+            var al := a + side * half_width
+            var ar := a - side * half_width
+            var bl := b + side * half_width
+            var br := b - side * half_width
             var v1 := Vector3(al.x, _terrain_height(al.x, al.y) + 0.36, al.y)
             var v2 := Vector3(ar.x, _terrain_height(ar.x, ar.y) + 0.36, ar.y)
             var v3 := Vector3(bl.x, _terrain_height(bl.x, bl.y) + 0.36, bl.y)
@@ -478,32 +499,63 @@ func _build_geo_roads() -> void:
                 var dash_len := minf(4.2, segment_length * 0.55)
                 var mid := (a + b) * 0.5
                 var half := direction * (dash_len * 0.5)
-                var line_side := Vector2(-direction.y, direction.x) * 0.085
+                var line_side := side * 0.085
                 var p0 := mid - half - line_side
                 var p1 := mid + half - line_side
                 var p2 := mid + half + line_side
                 var p3 := mid - half + line_side
                 _add_surface_quad(markings, Vector3(p0.x, _terrain_height(p0.x, p0.y) + 0.49, p0.y), Vector3(p1.x, _terrain_height(p1.x, p1.y) + 0.49, p1.y), Vector3(p2.x, _terrain_height(p2.x, p2.y) + 0.49, p2.y), Vector3(p3.x, _terrain_height(p3.x, p3.y) + 0.49, p3.y), Color(0.88, 0.88, 0.82))
+            # Bordillos y aceras de bloques en vías urbanas.
+            if kind in ["residential", "living_street", "service", "unclassified", "tertiary"] and segment_length >= 3.5:
+                for side_sign in [-1.0, 1.0]:
+                    var outward := side * side_sign
+                    var inner_a := a + outward * (half_width + 0.08)
+                    var inner_b := b + outward * (half_width + 0.08)
+                    var curb_a := a + outward * (half_width + 0.34)
+                    var curb_b := b + outward * (half_width + 0.34)
+                    var outer_a := a + outward * (half_width + 2.35)
+                    var outer_b := b + outward * (half_width + 2.35)
+                    _add_surface_quad(curbs, Vector3(inner_a.x, _terrain_height(inner_a.x, inner_a.y) + 0.44, inner_a.y), Vector3(inner_b.x, _terrain_height(inner_b.x, inner_b.y) + 0.44, inner_b.y), Vector3(curb_b.x, _terrain_height(curb_b.x, curb_b.y) + 0.46, curb_b.y), Vector3(curb_a.x, _terrain_height(curb_a.x, curb_a.y) + 0.46, curb_a.y), Color(0.56, 0.57, 0.55))
+                    _add_surface_quad(sidewalks, Vector3(curb_a.x, _terrain_height(curb_a.x, curb_a.y) + 0.45, curb_a.y), Vector3(curb_b.x, _terrain_height(curb_b.x, curb_b.y) + 0.45, curb_b.y), Vector3(outer_b.x, _terrain_height(outer_b.x, outer_b.y) + 0.45, outer_b.y), Vector3(outer_a.x, _terrain_height(outer_a.x, outer_a.y) + 0.45, outer_a.y), Color(0.42, 0.43, 0.42))
+                    var joint_step := 2.8
+                    var joint_distance := joint_step
+                    while joint_distance < segment_length - 0.7:
+                        var t := joint_distance / segment_length
+                        var center := a.lerp(b, t)
+                        var j0 := center + outward * (half_width + 0.34)
+                        var j1 := center + outward * (half_width + 2.35)
+                        var j2 := j1 + direction * 0.055
+                        var j3 := j0 + direction * 0.055
+                        _add_surface_quad(paving_joints, Vector3(j0.x, _terrain_height(j0.x, j0.y) + 0.47, j0.y), Vector3(j1.x, _terrain_height(j1.x, j1.y) + 0.47, j1.y), Vector3(j2.x, _terrain_height(j2.x, j2.y) + 0.47, j2.y), Vector3(j3.x, _terrain_height(j3.x, j3.y) + 0.47, j3.y), Color(0.29, 0.30, 0.29))
+                        joint_distance += joint_step
     surface.generate_normals()
     var road_mesh := MeshInstance3D.new()
     road_mesh.mesh = surface.commit()
     var road_material := StandardMaterial3D.new()
     road_material.vertex_color_use_as_albedo = true
     road_material.cull_mode = BaseMaterial3D.CULL_DISABLED
-    road_material.roughness = 0.96
+    road_material.roughness = 0.88
     road_mesh.material_override = road_material
     add_child(road_mesh)
-    markings.generate_normals()
-    var marking_data: Mesh = markings.commit()
-    if marking_data != null and marking_data.get_surface_count() > 0:
-        var marking_mesh := MeshInstance3D.new()
-        marking_mesh.mesh = marking_data
-        var marking_material := StandardMaterial3D.new()
-        marking_material.vertex_color_use_as_albedo = true
-        marking_material.cull_mode = BaseMaterial3D.CULL_DISABLED
-        marking_material.roughness = 0.82
-        marking_mesh.material_override = marking_material
-        add_child(marking_mesh)
+    _commit_colored_surface(markings, 0.83)
+    _commit_colored_surface(sidewalks, 0.95)
+    _commit_colored_surface(curbs, 0.84)
+    _commit_colored_surface(paving_joints, 0.92)
+
+func _commit_colored_surface(surface: SurfaceTool, roughness_value: float) -> void:
+    surface.generate_normals()
+    var mesh_data: Mesh = surface.commit()
+    if mesh_data == null or mesh_data.get_surface_count() == 0:
+        return
+    var instance := MeshInstance3D.new()
+    instance.mesh = mesh_data
+    var material := StandardMaterial3D.new()
+    material.vertex_color_use_as_albedo = true
+    material.cull_mode = BaseMaterial3D.CULL_DISABLED
+    material.roughness = roughness_value
+    instance.material_override = material
+    instance.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+    add_child(instance)
 func _add_surface_quad(surface: SurfaceTool, a: Vector3, b: Vector3, c: Vector3, d: Vector3, color: Color) -> void:
     surface.set_color(color); surface.add_vertex(a)
     surface.set_color(color); surface.add_vertex(b)
