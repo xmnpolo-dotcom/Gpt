@@ -196,6 +196,7 @@ jobs:
         run: |
           grep -F 'export_filter="all_resources"' cantabria3d/export_presets.cfg
           grep -F 'exclude_filter="pnoa_detalle_*.jpg"' cantabria3d/export_presets.cfg
+          grep -F 'permissions/internet=true' cantabria3d/export_presets.cfg
           test -f cantabria3d/WorldPackageManager.gd
           test -f cantabria3d/world/manifest.json
           python3 -m json.tool cantabria3d/world/manifest.json > /dev/null
