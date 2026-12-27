@@ -1,0 +1,10 @@
+{
+  "schema_version": 1,
+  "version": "cantabria-world-0.1.0",
+  "release_tag": "vitavehicle-world-0.1.0",
+  "description": "Paquetes regionales de Cantabria. El manifiesto se rellenará al generar las regiones y publicar los ZIP.",
+  "coordinate_system": "WGS84",
+  "tile_format": "JPEG",
+  "tile_projection": "local metric coordinates from ORIGIN_LAT/ORIGIN_LON in map_data.json",
+  "packages": []
+}

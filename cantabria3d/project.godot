@@ -5,6 +5,9 @@ config_version=5
 config/name="VitaVehicle - Cantabria"
 run/main_scene="res://main.tscn"
 
+[autoload]
+WorldPackages="*res://WorldPackageManager.gd"
+
 [display]
 window/size/viewport_width=1280
 window/size/viewport_height=720

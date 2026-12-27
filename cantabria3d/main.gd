@@ -75,9 +75,13 @@ var loading_bar: ProgressBar
 var loading_percent: Label
 var loading_status: Label
 var loading_started_msec := 0
+var world_package_page := 0
 
 func _ready() -> void:
     rng.seed = 4172026
+    WorldPackages.package_progress.connect(_on_map_package_progress)
+    WorldPackages.package_installed.connect(_on_map_package_installed)
+    WorldPackages.package_failed.connect(_on_map_package_failed)
     get_viewport().msaa_3d = Viewport.MSAA_4X
     get_viewport().screen_space_aa = Viewport.SCREEN_SPACE_AA_FXAA
     _create_loading_screen()
@@ -418,9 +422,23 @@ func _build_terrain() -> void:
     add_child(terrain)
 
 func _build_geo_orthophoto_patches() -> void:
-    geo_ortho_patches = geo_data.get("pnoa_patches", [])
+    geo_ortho_patches = geo_data.get("pnoa_patches", []).duplicate(true)
     geo_ortho_patch_nodes.clear()
     geo_ortho_last_update_msec = 0
+    _append_external_geo_orthophoto_tiles()
+
+func _append_external_geo_orthophoto_tiles() -> void:
+    var known_files: Dictionary = {}
+    for patch in geo_ortho_patches:
+        known_files[str(patch.get("file", ""))] = true
+    for patch in WorldPackages.get_tile_metadata():
+        if typeof(patch) != TYPE_DICTIONARY:
+            continue
+        var filename := str(patch.get("file", ""))
+        if filename.is_empty() or known_files.has(filename):
+            continue
+        geo_ortho_patches.append(patch.duplicate(true))
+        known_files[filename] = true
 
 func _create_geo_orthophoto_patch(index: int) -> void:
     if index < 0 or index >= geo_ortho_patches.size() or geo_ortho_patch_nodes.has(index):
@@ -429,10 +447,18 @@ func _create_geo_orthophoto_patch(index: int) -> void:
     var filename := str(patch.get("file", ""))
     if filename.is_empty():
         return
-    var path := "res://" + filename
-    if not ResourceLoader.exists(path):
-        return
-    var texture := ResourceLoader.load(path, "Texture2D", ResourceLoader.CACHE_MODE_IGNORE) as Texture2D
+    # Las teselas grandes se leen desde ZIP regionales en user://; el APK mantiene solo el índice.
+    var texture: Texture2D = null
+    var tile_bytes: PackedByteArray = WorldPackages.read_tile_bytes(filename)
+    if not tile_bytes.is_empty():
+        var tile_image := Image.new()
+        if tile_image.load_jpg_from_buffer(tile_bytes) == OK:
+            texture = ImageTexture.create_from_image(tile_image)
+    # Compatibilidad temporal con la beta que todavía incluya alguna tesela dentro del PCK.
+    if texture == null:
+        var path := "res://" + filename
+        if ResourceLoader.exists(path):
+            texture = ResourceLoader.load(path, "Texture2D", ResourceLoader.CACHE_MODE_IGNORE) as Texture2D
     if texture == null:
         return
     var center: Array = patch.get("center", [])
@@ -1827,9 +1853,15 @@ func _build_menu_overlay(layer: CanvasLayer) -> void:
     column.add_child(menu_info)
     var separator := HSeparator.new()
     column.add_child(separator)
+    var button_scroll := ScrollContainer.new()
+    button_scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+    button_scroll.custom_minimum_size = Vector2(0.0, 245.0)
+    button_scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
+    column.add_child(button_scroll)
     menu_buttons = VBoxContainer.new()
+    menu_buttons.size_flags_horizontal = Control.SIZE_EXPAND_FILL
     menu_buttons.add_theme_constant_override("separation", 10)
-    column.add_child(menu_buttons)
+    button_scroll.add_child(menu_buttons)
 
 func _clear_menu_buttons() -> void:
     for child in menu_buttons.get_children():
@@ -1865,7 +1897,88 @@ func _show_main_menu() -> void:
     _clear_menu_buttons()
     _add_menu_button("JUGAR", Callable(self, "_start_game"))
     _add_menu_button("GARAJE", Callable(self, "_show_garage"))
+    _add_menu_button("MUNDO / DESCARGAS", Callable(self, "_show_world_downloads"))
     _add_menu_button("AJUSTES", Callable(self, "_show_settings"))
+
+func _show_world_downloads() -> void:
+    menu_overlay.visible = true
+    menu_title.text = "MUNDO · PAQUETES"
+    var packages: Array = WorldPackages.get_packages()
+    _clear_menu_buttons()
+    if packages.is_empty():
+        menu_info.text = "El catálogo de regiones todavía no está publicado. La beta usa el mapa base; aquí aparecerán los paquetes PNOA de Cantabria para descargar y conservar sin conexión."
+        _add_menu_button("VOLVER", Callable(self, "_show_main_menu"))
+        return
+
+    var page_size := 4
+    var first := world_package_page * page_size
+    var last := mini(first + page_size, packages.size())
+    var installed_count := WorldPackages.get_installed_package_count()
+    var total_count := packages.size()
+    menu_info.text = "Regiones instaladas: %d / %d · Ocupación: %s" % [
+        installed_count,
+        total_count,
+        _format_world_bytes(WorldPackages.get_total_package_bytes())
+    ]
+    for i in range(first, last):
+        var package: Dictionary = packages[i]
+        var package_id := str(package.get("id", ""))
+        var package_name := str(package.get("name", package_id))
+        var size_text := _format_world_bytes(int(package.get("size_bytes", 0)))
+        if WorldPackages.is_package_installed(package_id):
+            _add_menu_button("✓ %s · INSTALADO" % package_name, Callable(self, "_show_world_downloads"))
+        else:
+            _add_menu_button("DESCARGAR %s · %s" % [package_name, size_text], Callable(self, "_download_world_package").bind(package_id))
+    if first > 0:
+        _add_menu_button("◀ REGIONES ANTERIORES", Callable(self, "_previous_world_page"))
+    if last < packages.size():
+        _add_menu_button("MÁS REGIONES ▶", Callable(self, "_next_world_page"))
+    _add_menu_button("VOLVER", Callable(self, "_show_main_menu"))
+
+func _next_world_page() -> void:
+    world_package_page += 1
+    _show_world_downloads()
+
+func _previous_world_page() -> void:
+    world_package_page = maxi(0, world_package_page - 1)
+    _show_world_downloads()
+
+func _download_world_package(package_id: String) -> void:
+    var result := WorldPackages.download_package(package_id)
+    if result == OK:
+        menu_info.text = "Preparando descarga de %s..." % package_id
+    else:
+        menu_info.text = "No se pudo iniciar la descarga (código %d)." % result
+
+func _on_map_package_progress(package_id: String, downloaded_bytes: int, total_bytes: int) -> void:
+    if menu_title == null or menu_title.text != "MUNDO · PAQUETES":
+        return
+    var downloaded_text := _format_world_bytes(downloaded_bytes)
+    if total_bytes > 0:
+        menu_info.text = "Descargando %s · %s / %s" % [package_id, downloaded_text, _format_world_bytes(total_bytes)]
+    else:
+        menu_info.text = "Descargando %s · %s" % [package_id, downloaded_text]
+
+func _on_map_package_installed(package_id: String) -> void:
+    if use_geo_map:
+        _append_external_geo_orthophoto_tiles()
+        _update_geo_orthophoto_streaming(true)
+    if menu_title != null and menu_title.text == "MUNDO · PAQUETES":
+        _show_world_downloads()
+    else:
+        print("Paquete de mundo instalado: ", package_id)
+
+func _on_map_package_failed(package_id: String, message: String) -> void:
+    if menu_info != null:
+        menu_info.text = "Error al instalar %s: %s" % [package_id, message]
+    push_warning(message)
+
+func _format_world_bytes(byte_count: int) -> String:
+    if byte_count >= 1073741824:
+        return "%.2f GB" % (float(byte_count) / 1073741824.0)
+    if byte_count >= 1048576:
+        return "%.0f MB" % (float(byte_count) / 1048576.0)
+    return "%.0f KB" % (float(byte_count) / 1024.0)
 
 func _start_game() -> void:
     game_started = true

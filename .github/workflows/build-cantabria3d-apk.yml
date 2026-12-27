@@ -11,7 +11,7 @@ permissions:
   contents: read
 
 concurrency:
-  group: vitavehicle-cantabria-2gb-build
+  group: vitavehicle-7gb-world-build
   cancel-in-progress: true
 
 jobs:
@@ -25,6 +25,14 @@ jobs:
         uses: actions/setup-python@v5
         with:
           python-version: '3.12'
+
+      - name: Restore PNOA tile generation cache
+        uses: actions/cache@v4
+        with:
+          path: |
+            cantabria3d/pnoa_cantabria.jpg
+            cantabria3d/pnoa_detalle_*.jpg
+          key: vitavehicle-pnoa-central-4k-v1
 
       - name: Install image processing dependency
         run: python -m pip install --upgrade Pillow
