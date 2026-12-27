@@ -1,0 +1,93 @@
+name: Package VitaVehicle Cantabria source project
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - '.github/workflows/package-cantabria-source.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  package-source:
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Checkout source
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+
+      - name: Install map generator dependency
+        run: python -m pip install --upgrade Pillow
+
+      - name: Regenerate full map dataset and original-resolution imagery
+        run: |
+          python3 cantabria3d/generate_cantabria_map.py
+          python3 - <<'PY'
+          import json
+          from pathlib import Path
+          root = Path("cantabria3d")
+          data = json.loads((root / "map_data.json").read_text(encoding="utf-8"))
+          assert data["grid"]["width"] == 768 and data["grid"]["height"] == 576
+          assert len(data["grid"]["elevations"]) == 768 * 576
+          assert len(data.get("roads", [])) > 0
+          assert len(data.get("route", [])) > 2
+          assert (root / "pnoa_cantabria.jpg").is_file() if data.get("has_pnoa_orthophoto") else True
+          for patch in data.get("pnoa_patches", []):
+              assert (root / patch["file"]).is_file(), patch["file"]
+          print("Datos cartográficos completos verificados.")
+          print("PNOA general:", data.get("has_pnoa_orthophoto"))
+          print("PNOA detalle:", len(data.get("pnoa_patches", [])))
+          print("Carreteras:", len(data.get("roads", [])))
+          print("Edificios:", len(data.get("buildings", [])))
+          PY
+
+      - name: Add source package notes and dependency list
+        run: |
+          cat > cantabria3d/SOURCE_PACKAGE_README.md <<'EOF'
+          # VitaVehicle – Cantabria: proyecto fuente
+
+          Proyecto editable para Godot 4.3. Abrir este directorio (el que contiene project.godot) desde Godot.
+
+          Incluye los archivos fuente versionados y el dataset cartográfico regenerado para este paquete:
+          - map_data.json: carreteras y huellas OSM, ruta OSRM, cuadrícula SRTM de 768 x 576 y metadatos de ortofotos.
+          - pnoa_cantabria.jpg y pnoa_detalle_*.jpg: imágenes obtenidas del servicio WMS PNOA del IGN durante esta ejecución, si el servicio las entrega.
+          - Texturas PNG generadas por generate_cantabria_map.py.
+          - Scripts GDScript y Python, escenas, configuración y preset de exportación Android.
+
+          Coordenadas y extensión definidas por generate_cantabria_map.py:
+          - Origen: 43.37, -3.92 (latitud, longitud).
+          - Límites: latitud 43.205–43.535; longitud -4.225–-3.615.
+          - Conversión local métrica conservada en to_local().
+
+          Fuentes de datos:
+          - OpenStreetMap contributors (ODbL): carreteras, edificios y usos del suelo.
+          - SRTM 1 arc-second, distribuido por Tilezen/AWS Terrain Tiles: elevación.
+          - OSRM demo routing service: ruta de conducción.
+          - IGN PNOA WMS: ortofotografía aérea. La resolución/área solicitada está limitada por el servicio WMS.
+
+          Nota de reproducibilidad: map_data.json y las imágenes no estaban versionados en el repositorio ni se conservaron dentro del artefacto APK. Este paquete los genera de nuevo con el script original del repositorio. Los datos descargados pueden variar respecto a una ejecución anterior porque los servicios cartográficos se actualizan. No se inventan ni se incluyen archivos originales que no se conservaron.
+          EOF
+          printf 'Pillow>=10,<13\n' > cantabria3d/requirements.txt
+          git rev-parse HEAD > cantabria3d/SOURCE_COMMIT.txt
+
+      - name: Create one source ZIP
+        run: |
+          cd cantabria3d
+          zip -r ../VitaVehicle-Cantabria-FUENTE.zip . -x './.godot/*' './build/*'
+          cd ..
+          test -s VitaVehicle-Cantabria-FUENTE.zip
+          unzip -l VitaVehicle-Cantabria-FUENTE.zip | head -80
+
+      - name: Upload source ZIP
+        uses: actions/upload-artifact@v4
+        with:
+          name: VitaVehicle-Cantabria-FUENTE
+          path: VitaVehicle-Cantabria-FUENTE.zip
+          if-no-files-found: error
+          retention-days: 30
