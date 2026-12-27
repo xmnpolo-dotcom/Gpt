@@ -522,13 +522,13 @@ func _build_geo_roads() -> void:
             # Bordillos y aceras de bloques en vías urbanas.
             if kind in ["residential", "living_street", "service", "unclassified", "tertiary"] and segment_length >= 3.5:
                 for side_sign in [-1.0, 1.0]:
-                    var outward := side * side_sign
-                    var inner_a := a + outward * (half_width + 0.08)
-                    var inner_b := b + outward * (half_width + 0.08)
-                    var curb_a := a + outward * (half_width + 0.34)
-                    var curb_b := b + outward * (half_width + 0.34)
-                    var outer_a := a + outward * (half_width + 2.35)
-                    var outer_b := b + outward * (half_width + 2.35)
+                    var outward: Vector2 = side * float(side_sign)
+                    var inner_a: Vector2 = a + outward * (half_width + 0.08)
+                    var inner_b: Vector2 = b + outward * (half_width + 0.08)
+                    var curb_a: Vector2 = a + outward * (half_width + 0.34)
+                    var curb_b: Vector2 = b + outward * (half_width + 0.34)
+                    var outer_a: Vector2 = a + outward * (half_width + 2.35)
+                    var outer_b: Vector2 = b + outward * (half_width + 2.35)
                     _add_surface_quad(curbs, Vector3(inner_a.x, _terrain_height(inner_a.x, inner_a.y) + 0.44, inner_a.y), Vector3(inner_b.x, _terrain_height(inner_b.x, inner_b.y) + 0.44, inner_b.y), Vector3(curb_b.x, _terrain_height(curb_b.x, curb_b.y) + 0.46, curb_b.y), Vector3(curb_a.x, _terrain_height(curb_a.x, curb_a.y) + 0.46, curb_a.y), Color(0.56, 0.57, 0.55))
                     _add_surface_quad(sidewalks, Vector3(curb_a.x, _terrain_height(curb_a.x, curb_a.y) + 0.45, curb_a.y), Vector3(curb_b.x, _terrain_height(curb_b.x, curb_b.y) + 0.45, curb_b.y), Vector3(outer_b.x, _terrain_height(outer_b.x, outer_b.y) + 0.45, outer_b.y), Vector3(outer_a.x, _terrain_height(outer_a.x, outer_a.y) + 0.45, outer_a.y), Color(0.42, 0.43, 0.42))
                     var joint_step := 2.8
@@ -536,23 +536,23 @@ func _build_geo_roads() -> void:
                     while joint_distance < segment_length - 0.7:
                         var t := joint_distance / segment_length
                         var center := a.lerp(b, t)
-                        var j0 := center + outward * (half_width + 0.34)
-                        var j1 := center + outward * (half_width + 2.35)
-                        var j2 := j1 + direction * 0.055
-                        var j3 := j0 + direction * 0.055
+                        var j0: Vector2 = center + outward * (half_width + 0.34)
+                        var j1: Vector2 = center + outward * (half_width + 2.35)
+                        var j2: Vector2 = j1 + direction * 0.055
+                        var j3: Vector2 = j0 + direction * 0.055
                         _add_surface_quad(paving_joints, Vector3(j0.x, _terrain_height(j0.x, j0.y) + 0.47, j0.y), Vector3(j1.x, _terrain_height(j1.x, j1.y) + 0.47, j1.y), Vector3(j2.x, _terrain_height(j2.x, j2.y) + 0.47, j2.y), Vector3(j3.x, _terrain_height(j3.x, j3.y) + 0.47, j3.y), Color(0.29, 0.30, 0.29))
                         joint_distance += joint_step
             # Quitamiedos metálicos en carreteras principales y secundarias.
             if kind in ["trunk", "primary", "secondary"] and segment_length >= 18.0:
                 for side_sign in [-1.0, 1.0]:
-                    var rail_side := side * side_sign
-                    var rail_a := a + rail_side * (half_width + 1.05)
-                    var rail_b := b + rail_side * (half_width + 1.05)
+                    var rail_side: Vector2 = side * float(side_sign)
+                    var rail_a: Vector2 = a + rail_side * (half_width + 1.05)
+                    var rail_b: Vector2 = b + rail_side * (half_width + 1.05)
                     _add_surface_quad(guardrails, Vector3(rail_a.x, _terrain_height(rail_a.x, rail_a.y) + 0.91, rail_a.y), Vector3(rail_b.x, _terrain_height(rail_b.x, rail_b.y) + 0.91, rail_b.y), Vector3(rail_b.x, _terrain_height(rail_b.x, rail_b.y) + 1.03, rail_b.y), Vector3(rail_a.x, _terrain_height(rail_a.x, rail_a.y) + 1.03, rail_a.y), Color(0.55, 0.59, 0.61))
                     var post_count := int(segment_length / 14.0)
                     for post_index in range(1, post_count):
                         var post_t := float(post_index) / float(post_count)
-                        var post_point := a.lerp(b, post_t) + rail_side * (half_width + 1.05)
+                        var post_point: Vector2 = a.lerp(b, post_t) + rail_side * (half_width + 1.05)
                         guardrail_posts.append(Vector3(post_point.x, _terrain_height(post_point.x, post_point.y) + 0.42, post_point.y))
     surface.generate_normals()
     var road_mesh := MeshInstance3D.new()
@@ -816,6 +816,7 @@ func _build_geo_villages() -> void:
         var wall_surface: SurfaceTool = batch["walls"]
         var roof_surface: SurfaceTool = batch["roofs"]
         var window_surface: SurfaceTool = batch["windows"]
+        var detail_surface: SurfaceTool = batch["details"]
 
         var wall_data: Mesh = wall_surface.commit()
         if wall_data != null and wall_data.get_surface_count() > 0:
@@ -961,7 +962,7 @@ func _build_geo_trees() -> void:
         var pine_mm := MultiMesh.new()
         pine_mm.transform_format = MultiMesh.TRANSFORM_3D
         pine_mm.use_colors = true
-        var pine_mesh := ConeMesh.new()
+        var pine_mesh := CylinderMesh.new()
         pine_mesh.bottom_radius = 1.35
         pine_mesh.top_radius = 0.015
         pine_mesh.height = 3.4
