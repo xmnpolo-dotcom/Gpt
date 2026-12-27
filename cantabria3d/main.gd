@@ -89,6 +89,54 @@ func _height_from_grid(x: float, z: float) -> float:
     var h11 := float(values[z1 * width + x1])
     return lerpf(lerpf(h00, h10, fx), lerpf(h01, h11, fx), fz)
 
+func _terrain_color(elevation: float) -> Color:
+    if elevation < 2.0:
+        return Color(0.13, 0.34, 0.48)
+    if elevation < 100.0:
+        return Color(0.17, 0.34, 0.16)
+    if elevation < 300.0:
+        return Color(0.22, 0.39, 0.18)
+    if elevation < 600.0:
+        return Color(0.31, 0.43, 0.21)
+    return Color(0.43, 0.46, 0.34)
+
+func _build_geo_terrain() -> void:
+    var bounds: Array = geo_data["bounds"]
+    var grid: Dictionary = geo_data["grid"]
+    var width := int(grid["width"])
+    var height := int(grid["height"])
+    var min_x := float(bounds[0])
+    var min_z := float(bounds[1])
+    var max_x := float(bounds[2])
+    var max_z := float(bounds[3])
+    var surface := SurfaceTool.new()
+    surface.begin(Mesh.PRIMITIVE_TRIANGLES)
+    for z in range(height - 1):
+        for x in range(width - 1):
+            var x0 := lerpf(min_x, max_x, float(x) / float(width - 1))
+            var x1 := lerpf(min_x, max_x, float(x + 1) / float(width - 1))
+            var z0 := lerpf(min_z, max_z, float(z) / float(height - 1))
+            var z1 := lerpf(min_z, max_z, float(z + 1) / float(height - 1))
+            var p00 := Vector3(x0, _terrain_height(x0, z0), z0)
+            var p01 := Vector3(x0, _terrain_height(x0, z1), z1)
+            var p10 := Vector3(x1, _terrain_height(x1, z0), z0)
+            var p11 := Vector3(x1, _terrain_height(x1, z1), z1)
+            surface.set_color(_terrain_color(p00.y)); surface.add_vertex(p00)
+            surface.set_color(_terrain_color(p01.y)); surface.add_vertex(p01)
+            surface.set_color(_terrain_color(p10.y)); surface.add_vertex(p10)
+            surface.set_color(_terrain_color(p10.y)); surface.add_vertex(p10)
+            surface.set_color(_terrain_color(p01.y)); surface.add_vertex(p01)
+            surface.set_color(_terrain_color(p11.y)); surface.add_vertex(p11)
+    surface.generate_normals()
+    var terrain := MeshInstance3D.new()
+    terrain.mesh = surface.commit()
+    var material := StandardMaterial3D.new()
+    material.vertex_color_use_as_albedo = true
+    material.cull_mode = BaseMaterial3D.CULL_DISABLED
+    material.roughness = 1.0
+    terrain.material_override = material
+    add_child(terrain)
+
 func _terrain_height(x: float, z: float) -> float:
     if use_geo_map:
         return _height_from_grid(x, z)
@@ -114,6 +162,9 @@ func _build_environment() -> void:
     add_child(sun)
 
 func _build_terrain() -> void:
+    if use_geo_map:
+        _build_geo_terrain()
+        return
     var surface := SurfaceTool.new()
     surface.begin(Mesh.PRIMITIVE_TRIANGLES)
     var steps := 60
