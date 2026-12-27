@@ -577,7 +577,7 @@ def download_pnoa_detail_patches(output_dir: Path, route):
     print(f"PNOA: preparando cuadrícula de {columns} x {rows} = {len(centers)} teselas 4K.")
 
     def fetch_one(index: int, name: str, lat: float, lon: float, cx: float, cz: float):
-        filename = f"pnoa_detalle_{index:03d}.jpg"
+        filename = f"pnoa_cantabria_full_{index:04d}.jpg"
         image_path = output_dir / filename
         if image_path.is_file() and image_path.stat().st_size > 100_000:
             return {

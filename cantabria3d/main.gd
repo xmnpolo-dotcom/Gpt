@@ -250,6 +250,10 @@ func _height_from_grid(x: float, z: float) -> float:
     var width := int(grid["width"])
     var height := int(grid["height"])
     var values: Array = grid["elevations"]
+    var land_mask := Marshalls.base64_to_raw(str(grid.get("land_mask_b64", "")))
+    if not land_mask.is_empty() and land_mask.size() != width * height:
+        push_warning("La máscara de Cantabria no coincide con la resolución del relieve; se omite el recorte.")
+        land_mask = PackedByteArray()
     var min_x := float(bounds[0])
     var min_z := float(bounds[1])
     var max_x := float(bounds[2])
@@ -304,6 +308,11 @@ func _build_geo_terrain() -> void:
                 for x in range(x_start, x_end, terrain_sample_step):
                     var next_x := mini(x + terrain_sample_step, width - 1)
                     var next_z := mini(z + terrain_sample_step, height - 1)
+                    if not land_mask.is_empty():
+                        var mask_x := int((x + next_x) / 2)
+                        var mask_z := int((z + next_z) / 2)
+                        if land_mask[mask_z * width + mask_x] < 128:
+                            continue
                     var x0 := lerpf(min_x, max_x, float(x) / float(width - 1))
                     var x1 := lerpf(min_x, max_x, float(next_x) / float(width - 1))
                     var z0 := lerpf(min_z, max_z, float(z) / float(height - 1))
