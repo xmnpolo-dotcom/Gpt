@@ -28,6 +28,7 @@ var route_length := 0.0
 var route_progress := 0.0
 var route_cursor := 0
 var collision_cells: Dictionary = {}
+var road_cells: Dictionary = {}
 var game_started := false
 var game_paused := false
 var crash_timer := 0.0
@@ -379,6 +380,17 @@ func _build_geo_roads() -> void:
             var b := Vector2(float(points[i + 1][0]), float(points[i + 1][1]))
             var direction := b - a
             var segment_length := direction.length()
+            var cell_size := 500.0
+            var min_cell_x := int(floor(minf(a.x, b.x) / cell_size))
+            var max_cell_x := int(floor(maxf(a.x, b.x) / cell_size))
+            var min_cell_z := int(floor(minf(a.y, b.y) / cell_size))
+            var max_cell_z := int(floor(maxf(a.y, b.y) / cell_size))
+            for cell_x in range(min_cell_x, max_cell_x + 1):
+                for cell_z in range(min_cell_z, max_cell_z + 1):
+                    var cell_key := Vector2i(cell_x, cell_z)
+                    if not road_cells.has(cell_key):
+                        road_cells[cell_key] = []
+                    road_cells[cell_key].append({"a": a, "b": b, "width": width})
             if segment_length < 0.5:
                 continue
             direction = direction.normalized()
@@ -1087,23 +1099,27 @@ func _route_sample(distance: float) -> Dictionary:
     var b := _route_point(route_cursor + 1)
     return {"position": a.lerp(b, t), "direction": (b - a).normalized()}
 
-func _nearest_route_segment(position: Vector2) -> Dictionary:
+func _nearest_road_distance(position: Vector2) -> Dictionary:
     var best_distance := INF
-    var best_index := 0
-    var best_point := _route_point(0)
-    for i in range(route_points.size() - 1):
-        var a := _route_point(i)
-        var b := _route_point(i + 1)
-        var ab := b - a
-        var denominator := maxf(ab.length_squared(), 0.001)
-        var t := clampf((position - a).dot(ab) / denominator, 0.0, 1.0)
-        var nearest := a + ab * t
-        var distance := position.distance_to(nearest)
-        if distance < best_distance:
-            best_distance = distance
-            best_index = i
-            best_point = nearest
-    return {"distance": best_distance, "index": best_index, "point": best_point}
+    var best_width := 0.0
+    var cell_size := 500.0
+    var cell_x := int(floor(position.x / cell_size))
+    var cell_z := int(floor(position.y / cell_size))
+    for dx in range(-1, 2):
+        for dz in range(-1, 2):
+            var entries: Array = road_cells.get(Vector2i(cell_x + dx, cell_z + dz), [])
+            for segment in entries:
+                var a: Vector2 = segment["a"]
+                var b: Vector2 = segment["b"]
+                var ab := b - a
+                var denominator := maxf(ab.length_squared(), 0.001)
+                var t := clampf((position - a).dot(ab) / denominator, 0.0, 1.0)
+                var nearest := a + ab * t
+                var distance := position.distance_to(nearest)
+                if distance < best_distance:
+                    best_distance = distance
+                    best_width = float(segment["width"])
+    return {"distance": best_distance, "width": best_width}
 
 func _collides_with_building(position: Vector3) -> bool:
     var cell_size := 5000.0
@@ -1155,17 +1171,18 @@ func _physics_process_geo(delta: float) -> void:
         speed_label.text = "0 km/h"
         return
     car.position = next_position
-    var route_info := _nearest_route_segment(Vector2(car.position.x, car.position.z))
-    route_cursor = int(route_info["index"])
-    var road_distance := float(route_info["distance"])
-    if road_distance > 20.0:
-        speed = move_toward(speed, 0.0, delta * 7.5)
-    elif road_distance > 11.0:
+    var road_info := _nearest_road_distance(Vector2(car.position.x, car.position.z))
+    var road_distance := float(road_info["distance"])
+    var road_width := float(road_info["width"])
+    var road_limit := maxf(road_width * 0.5 + 4.0, 7.0)
+    if road_distance > road_limit:
+        speed = move_toward(speed, 0.0, delta * 7.0)
+    elif road_distance > road_width * 0.5 + 1.4:
         speed = move_toward(speed, minf(speed, 12.0), delta * 2.0)
     current_place = _nearest_geo_place(car.position)
     if crash_timer > 0.0:
         status_label.text = "¡CHOQUE!"
-    elif road_distance > 20.0:
+    elif road_distance > road_limit:
         status_label.text = current_place + " · Fuera de carretera"
     else:
         status_label.text = current_place
