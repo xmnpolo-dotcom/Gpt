@@ -29,6 +29,8 @@ var speed_label: Label
 var rpm_label: Label
 var gear_label: Label
 var speed_needle: TextureRect
+var minimap_root: TextureRect
+var minimap_marker: Label
 var sensor_button: Button
 var current_place := "Los Corrales de Buelna"
 var rng := RandomNumberGenerator.new()
@@ -1383,6 +1385,24 @@ func _build_ui() -> void:
     hud_root.move_child(speed_label, hud_root.get_child_count() - 1)
     respawn_button = _make_button(hud_root, "REAPARECER", false, 26.0, 112.0, 210.0, 168.0)
     respawn_button.pressed.connect(_respawn_vehicle)
+    minimap_root = TextureRect.new()
+    if ResourceLoader.exists("res://cantabria_minimap.png"):
+        minimap_root.texture = load("res://cantabria_minimap.png")
+    minimap_root.position = Vector2(26.0, 184.0)
+    minimap_root.size = Vector2(180.0, 180.0)
+    minimap_root.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+    minimap_root.mouse_filter = Control.MOUSE_FILTER_IGNORE
+    hud_root.add_child(minimap_root)
+    minimap_marker = Label.new()
+    minimap_marker.text = "▲"
+    minimap_marker.add_theme_font_size_override("font_size", 25)
+    minimap_marker.add_theme_color_override("font_color", Color(1.0, 0.90, 0.25))
+    minimap_marker.add_theme_color_override("font_outline_color", Color(0.02, 0.04, 0.06, 1.0))
+    minimap_marker.add_theme_constant_override("outline_size", 4)
+    minimap_marker.size = Vector2(28.0, 30.0)
+    minimap_marker.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+    minimap_marker.mouse_filter = Control.MOUSE_FILTER_IGNORE
+    hud_root.add_child(minimap_marker)
     sensor_button = _make_button(hud_root, "GIRO OFF", true, -206.0, 18.0, -94.0, 74.0)
     sensor_button.pressed.connect(_toggle_sensor)
     var calibrate := _make_button(hud_root, "CALIBRAR", true, -206.0, 82.0, -94.0, 136.0)
@@ -1828,6 +1848,13 @@ func _physics_process(delta: float) -> void:
     speed_label.text = "%d km/h" % int(speed * 3.6)
 
 func _process(delta: float) -> void:
+    if minimap_marker != null and car != null and use_geo_map:
+        var map_bounds: Array = geo_data.get("bounds", [])
+        if map_bounds.size() >= 4:
+            var u := clampf((car.position.x - float(map_bounds[0])) / maxf(float(map_bounds[2]) - float(map_bounds[0]), 1.0), 0.0, 1.0)
+            var v := clampf((car.position.z - float(map_bounds[1])) / maxf(float(map_bounds[3]) - float(map_bounds[1]), 1.0), 0.0, 1.0)
+            minimap_marker.position = Vector2(26.0 + 13.0 + u * 152.0 - 14.0, 184.0 + 13.0 + (1.0 - v) * 152.0 - 15.0)
+            minimap_marker.rotation = car.rotation.y
     if follow_camera != null and car != null:
         var yaw := car.rotation.y
         var speed_factor := clampf(absf(speed) / MAX_SPEED, 0.0, 1.0)
