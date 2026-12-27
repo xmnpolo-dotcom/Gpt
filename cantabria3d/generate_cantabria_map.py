@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import json
 import math
+import random
 import gzip
 from array import array
 import sys
@@ -355,6 +356,64 @@ def download_pnoa_detail_patches(output_dir: Path):
     print(f"Ortofotos PNOA de detalle descargadas: {len(patches)}/{len(STOPS)}.")
     return patches
 
+def generate_surface_textures(output_dir: Path):
+    """Create small seamless PBR-style textures for road, paving, plaster and roof surfaces."""
+    output_dir.mkdir(parents=True, exist_ok=True)
+    rng = random.Random(4172026)
+    size = 256
+
+    asphalt = Image.new("RGB", (size, size))
+    ap = asphalt.load()
+    for y in range(size):
+        for x in range(size):
+            noise = rng.gauss(0.0, 7.0)
+            grain = rng.choice((-12, -7, -3, 0, 2, 4, 7, 11))
+            base = int(max(18, min(88, 48 + noise + grain)))
+            ap[x, y] = (base, base + rng.randint(0, 3), base + rng.randint(1, 5))
+    asphalt.save(output_dir / "cantabria_asphalt.png", optimize=True)
+
+    paving = Image.new("RGB", (size, size), (88, 91, 91))
+    pp = paving.load()
+    tile = 64
+    for y in range(size):
+        for x in range(size):
+            row = y // tile
+            col = (x // tile + (row % 2)) % (size // tile)
+            local_x = x % tile
+            local_y = y % tile
+            if local_x < 3 or local_y < 3:
+                pp[x, y] = (65, 68, 68)
+            else:
+                variation = rng.randint(-13, 13)
+                base = 125 + variation + ((col * 5 + row * 3) % 9)
+                pp[x, y] = (max(0, min(255, base)), max(0, min(255, base + 1)), max(0, min(255, base + 2)))
+    paving.save(output_dir / "cantabria_paving.png", optimize=True)
+
+    plaster = Image.new("RGB", (size, size))
+    fp = plaster.load()
+    for y in range(size):
+        for x in range(size):
+            noise = rng.randint(-8, 8)
+            vertical_weather = int(3.0 * math.sin(x * 0.055) + 2.0 * math.sin(y * 0.025))
+            base = 188 + noise + vertical_weather
+            fp[x, y] = (max(0, min(255, base)), max(0, min(255, base - 4)), max(0, min(255, base - 12)))
+    plaster.save(output_dir / "cantabria_plaster.png", optimize=True)
+
+    roof = Image.new("RGB", (size, size))
+    rp = roof.load()
+    for y in range(size):
+        for x in range(size):
+            row = y // 18
+            stagger = 9 if row % 2 else 0
+            tile_x = (x + stagger) % 36
+            if y % 18 < 2 or tile_x < 2:
+                rp[x, y] = (74, 39, 31)
+            else:
+                noise = rng.randint(-11, 11)
+                rp[x, y] = (max(0, min(255, 151 + noise)), max(0, min(255, 66 + noise // 2)), max(0, min(255, 48 + noise // 3)))
+    roof.save(output_dir / "cantabria_roof_tiles.png", optimize=True)
+    print("Texturas PBR generadas: asfalto, adoquín, enfoscado y teja.")
+
 def main():
     out = Path(__file__).resolve().parent / "map_data.json"
     roads, buildings, landcover = overpass_roads_and_buildings()
@@ -378,6 +437,7 @@ def main():
         roads = [{"type": "primary", "name": "Ruta principal Cantabria", "points": route}]
     elevations = fetch_elevation_grid()
     output_dir = Path(__file__).resolve().parent
+    generate_surface_textures(output_dir)
     pnoa_path = output_dir / "pnoa_cantabria.jpg"
     has_pnoa = download_pnoa_orthophoto(pnoa_path)
     pnoa_patches = download_pnoa_detail_patches(output_dir)
