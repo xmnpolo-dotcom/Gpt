@@ -95,7 +95,7 @@ func _ready() -> void:
     _build_environment()
     await get_tree().process_frame
     _set_loading_progress(24.0, "Construyendo relieve y terreno...")
-    _build_terrain()
+    await _build_terrain()
     await get_tree().process_frame
     _set_loading_progress(43.0, "Aplicando ortofotografía aérea PNOA...")
     _build_geo_orthophoto_patches()
@@ -295,6 +295,10 @@ func _build_geo_terrain() -> void:
         pnoa_texture = load("res://pnoa_cantabria.jpg") as Texture2D
     var chunk_cells := 96
     var terrain_sample_step := 2
+    var chunk_columns := int(ceil(float(width - 1) / float(chunk_cells)))
+    var chunk_rows := int(ceil(float(height - 1) / float(chunk_cells)))
+    var total_chunks := maxi(1, chunk_columns * chunk_rows)
+    var completed_chunks := 0
     for z_start in range(0, height - 1, chunk_cells):
         var z_end := mini(z_start + chunk_cells, height - 1)
         for x_start in range(0, width - 1, chunk_cells):
@@ -344,6 +348,10 @@ func _build_geo_terrain() -> void:
             terrain_chunk.material_override = material
             terrain_chunk.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
             add_child(terrain_chunk)
+            completed_chunks += 1
+            var terrain_progress := 24.0 + 18.0 * float(completed_chunks) / float(total_chunks)
+            _set_loading_progress(terrain_progress, "Relieve de Cantabria: %d / %d sectores" % [completed_chunks, total_chunks])
+            await get_tree().process_frame
 func _terrain_height(x: float, z: float) -> float:
     if use_geo_map:
         return _height_from_grid(x, z)
@@ -390,7 +398,7 @@ func _build_environment() -> void:
 
 func _build_terrain() -> void:
     if use_geo_map:
-        _build_geo_terrain()
+        await _build_geo_terrain()
         return
     var surface := SurfaceTool.new()
     surface.begin(Mesh.PRIMITIVE_TRIANGLES)
@@ -839,6 +847,10 @@ func _build_geo_roads() -> void:
         post_multimesh.instance_count = guardrail_posts.size()
         for i in range(guardrail_posts.size()):
             post_multimesh.set_instance_transform(i, Transform3D(Basis.IDENTITY, guardrail_posts[i]))
+            if i > 0 and i % 1000 == 0:
+                var post_progress := 75.0 + 0.8 * float(i) / float(maxi(guardrail_posts.size(), 1))
+                _set_loading_progress(post_progress, "Montando quitamiedos: %d / %d" % [i, guardrail_posts.size()])
+                await get_tree().process_frame
         var post_instance := MultiMeshInstance3D.new()
         post_instance.multimesh = post_multimesh
         var post_material := StandardMaterial3D.new()
