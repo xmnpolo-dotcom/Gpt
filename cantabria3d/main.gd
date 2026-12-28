@@ -100,17 +100,18 @@ func _ready() -> void:
     _set_loading_progress(43.0, "Aplicando ortofotografía aérea PNOA...")
     _build_geo_orthophoto_patches()
     await get_tree().process_frame
-    _set_loading_progress(52.0, "Generando zonas verdes y agua...")
+    _set_loading_progress(52.0, "Preparando cobertura del terreno...")
+    await get_tree().process_frame
     await _build_geo_landcover()
-    await get_tree().process_frame
     _set_loading_progress(62.0, "Trazando carreteras, calles y aceras...")
-    _build_road()
     await get_tree().process_frame
+    await _build_road()
     _set_loading_progress(76.0, "Construyendo edificios y localidades...")
-    _build_villages()
     await get_tree().process_frame
+    await _build_villages()
     _set_loading_progress(88.0, "Colocando vegetación...")
-    _build_trees()
+    await get_tree().process_frame
+    await _build_trees()
     await get_tree().process_frame
     _set_loading_progress(94.0, "Preparando vehículo y físicas...")
     _build_car()
@@ -627,7 +628,7 @@ func _commit_geo_landcover_batch(surface: SurfaceTool, material: StandardMateria
 
 func _build_road() -> void:
     if use_geo_map:
-        _build_geo_roads()
+        await _build_geo_roads()
         return
     var asphalt := _material(Color(0.105, 0.115, 0.12))
     var white := _material(Color(0.92, 0.92, 0.84))
@@ -703,7 +704,30 @@ func _build_geo_roads() -> void:
     var guardrail_posts: Array[Vector3] = []
     var road_data: Array = geo_data.get("roads", [])
     var road_count := road_data.size()
+    var road_material := StandardMaterial3D.new()
+    road_material.vertex_color_use_as_albedo = false
+    if ResourceLoader.exists("res://cantabria_asphalt.png"):
+        road_material.albedo_texture = load("res://cantabria_asphalt.png")
+    road_material.texture_filter = BaseMaterial3D.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS_ANISOTROPIC
+    road_material.cull_mode = BaseMaterial3D.CULL_DISABLED
+    road_material.roughness = 0.93
+
+    const ROAD_MESH_BATCH := 2500
+    const ROAD_PROGRESS_BATCH := 125
     for road_index in range(road_count):
+        if road_index > 0 and road_index % ROAD_MESH_BATCH == 0:
+            _flush_geo_road_batch(surface, markings, sidewalks, curbs, paving_joints, guardrails, road_material)
+            surface = SurfaceTool.new(); surface.begin(Mesh.PRIMITIVE_TRIANGLES)
+            markings = SurfaceTool.new(); markings.begin(Mesh.PRIMITIVE_TRIANGLES)
+            sidewalks = SurfaceTool.new(); sidewalks.begin(Mesh.PRIMITIVE_TRIANGLES)
+            curbs = SurfaceTool.new(); curbs.begin(Mesh.PRIMITIVE_TRIANGLES)
+            paving_joints = SurfaceTool.new(); paving_joints.begin(Mesh.PRIMITIVE_TRIANGLES)
+            guardrails = SurfaceTool.new(); guardrails.begin(Mesh.PRIMITIVE_TRIANGLES)
+            await get_tree().process_frame
+        if road_index % ROAD_PROGRESS_BATCH == 0:
+            var road_progress := 62.0 + 13.0 * float(road_index) / float(maxi(road_count, 1))
+            _set_loading_progress(road_progress, "Carreteras y aceras: %d / %d" % [road_index, road_count])
+            await get_tree().process_frame
         var road: Dictionary = road_data[road_index]
         var points: Array = road.get("points", [])
         if points.size() < 2:
@@ -800,23 +824,9 @@ func _build_geo_roads() -> void:
                         var post_t := float(post_index) / float(post_count)
                         var post_point: Vector2 = a.lerp(b, post_t) + rail_side * (half_width + 1.05)
                         guardrail_posts.append(Vector3(post_point.x, _terrain_height(post_point.x, post_point.y) + 0.42, post_point.y))
-    surface.generate_normals()
-    var road_mesh := MeshInstance3D.new()
-    road_mesh.mesh = surface.commit()
-    var road_material := StandardMaterial3D.new()
-    road_material.vertex_color_use_as_albedo = false
-    if ResourceLoader.exists("res://cantabria_asphalt.png"):
-        road_material.albedo_texture = load("res://cantabria_asphalt.png")
-    road_material.texture_filter = BaseMaterial3D.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS_ANISOTROPIC
-    road_material.cull_mode = BaseMaterial3D.CULL_DISABLED
-    road_material.roughness = 0.93
-    road_mesh.material_override = road_material
-    add_child(road_mesh)
-    _commit_colored_surface(markings, 0.83)
-    _commit_colored_surface(sidewalks, 0.95, "res://cantabria_paving.png")
-    _commit_colored_surface(curbs, 0.84)
-    _commit_colored_surface(paving_joints, 0.92)
-    _commit_colored_surface(guardrails, 0.28)
+    _flush_geo_road_batch(surface, markings, sidewalks, curbs, paving_joints, guardrails, road_material)
+    _set_loading_progress(75.0, "Red viaria lista · %d trazados" % road_count)
+    await get_tree().process_frame
     if not guardrail_posts.is_empty():
         var post_multimesh := MultiMesh.new()
         post_multimesh.transform_format = MultiMesh.TRANSFORM_3D
@@ -839,6 +849,30 @@ func _build_geo_roads() -> void:
         var map_bounds: Array = geo_data.get("bounds", [-30000.0, -20000.0, 30000.0, 20000.0])
         post_instance.custom_aabb = AABB(Vector3(float(map_bounds[0]) - 200.0, -30.0, float(map_bounds[1]) - 200.0), Vector3(float(map_bounds[2]) - float(map_bounds[0]) + 400.0, 500.0, float(map_bounds[3]) - float(map_bounds[1]) + 400.0))
         add_child(post_instance)
+
+
+func _flush_geo_road_batch(
+    surface: SurfaceTool,
+    markings: SurfaceTool,
+    sidewalks: SurfaceTool,
+    curbs: SurfaceTool,
+    paving_joints: SurfaceTool,
+    guardrails: SurfaceTool,
+    road_material: StandardMaterial3D
+) -> void:
+    surface.generate_normals()
+    var mesh_data: Mesh = surface.commit()
+    if mesh_data != null and mesh_data.get_surface_count() > 0:
+        var road_mesh := MeshInstance3D.new()
+        road_mesh.mesh = mesh_data
+        road_mesh.material_override = road_material
+        road_mesh.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+        add_child(road_mesh)
+    _commit_colored_surface(markings, 0.83)
+    _commit_colored_surface(sidewalks, 0.95, "res://cantabria_paving.png")
+    _commit_colored_surface(curbs, 0.84)
+    _commit_colored_surface(paving_joints, 0.92)
+    _commit_colored_surface(guardrails, 0.28)
 
 func _commit_colored_surface(surface: SurfaceTool, roughness_value: float, texture_path: String = "") -> void:
     surface.generate_normals()
@@ -900,6 +934,10 @@ func _build_geo_villages() -> void:
     collision_cells.clear()
     var building_count := buildings.size()
     for i in range(building_count):
+        if i % 40 == 0:
+            var building_progress := 76.0 + 10.0 * float(i) / float(maxi(building_count, 1))
+            _set_loading_progress(building_progress, "Edificios 3D: %d / %d" % [i, building_count])
+            await get_tree().process_frame
         var building: Dictionary = buildings[i]
         var center: Array = building.get("center", [])
         var size: Array = building.get("size", [])
@@ -1057,6 +1095,7 @@ func _build_geo_villages() -> void:
                 roof_surface.set_uv(Vector2(p0.x / 3.0, p0.y / 3.0)); roof_surface.set_color(roof_color); roof_surface.add_vertex(Vector3(p0.x, ground + building_height + 0.12, p0.y))
                 roof_surface.set_uv(Vector2(p1.x / 3.0, p1.y / 3.0)); roof_surface.set_color(roof_color); roof_surface.add_vertex(Vector3(p1.x, ground + building_height + 0.12, p1.y))
                 roof_surface.set_uv(Vector2(p2.x / 3.0, p2.y / 3.0)); roof_surface.set_color(roof_color); roof_surface.add_vertex(Vector3(p2.x, ground + building_height + 0.12, p2.y))
+    var committed_batches := 0
     for key in batches.keys():
         var batch: Dictionary = batches[key]
         var wall_surface: SurfaceTool = batch["walls"]
@@ -1115,12 +1154,20 @@ func _build_geo_villages() -> void:
             detail_material.cull_mode = BaseMaterial3D.CULL_DISABLED
             detail_mesh_instance.material_override = detail_material
             add_child(detail_mesh_instance)
+        committed_batches += 1
+        if committed_batches % 2 == 0:
+            await get_tree().process_frame
+    _set_loading_progress(87.0, "Edificios construidos · %d" % building_count)
+    await get_tree().process_frame
 func _build_geo_trees() -> void:
     if route_points.size() < 2:
         return
     var positions: Array[Vector3] = []
     var pines: Array[Vector3] = []
     for i in range(0, route_points.size(), 2):
+        if i % 256 == 0:
+            _set_loading_progress(88.0 + 1.0 * float(i) / float(maxi(route_points.size(), 1)), "Distribuyendo árboles: %d / %d" % [i, route_points.size()])
+            await get_tree().process_frame
         var center := _route_point(i)
         for side in [-1.0, 1.0]:
             for j in range(3):
@@ -1156,6 +1203,8 @@ func _build_geo_trees() -> void:
         var scale := Vector3(rng.randf_range(0.78, 1.18), rng.randf_range(0.8, 1.25), rng.randf_range(0.78, 1.18))
         trunks_mm.set_instance_transform(i, Transform3D(Basis.from_scale(scale), at + Vector3(0.0, 2.55 * scale.y, 0.0)))
         trunks_mm.set_instance_color(i, Color(0.34, 0.22, 0.14).lerp(Color(0.48, 0.32, 0.20), rng.randf() * 0.35))
+        if i > 0 and i % 1024 == 0:
+            await get_tree().process_frame
     var trunk_instance := MultiMeshInstance3D.new()
     trunk_instance.multimesh = trunks_mm
     var trunk_material := StandardMaterial3D.new()
@@ -1190,6 +1239,8 @@ func _build_geo_trees() -> void:
                 basis = basis.rotated(Vector3.UP, rng.randf_range(-0.45, 0.45))
                 leaves_mm.set_instance_transform(index, Transform3D(basis, at + offset + Vector3(rng.randf_range(-0.18, 0.18), 0.0, rng.randf_range(-0.18, 0.18))))
                 leaves_mm.set_instance_color(index, tint.lerp(Color(0.34, 0.42, 0.17), rng.randf_range(0.0, 0.22)))
+            if i > 0 and i % 512 == 0:
+                await get_tree().process_frame
         var leaves_instance := MultiMeshInstance3D.new()
         leaves_instance.multimesh = leaves_mm
         var leaves_material := StandardMaterial3D.new()
@@ -1223,6 +1274,8 @@ func _build_geo_trees() -> void:
                 var basis := Basis.from_scale(Vector3(scale, 0.85, scale))
                 pine_mm.set_instance_transform(index, Transform3D(basis, at + Vector3(0.0, 3.1 + float(level) * 1.1, 0.0)))
                 pine_mm.set_instance_color(index, Color(0.075, 0.22, 0.105).lerp(Color(0.20, 0.34, 0.16), rng.randf() * 0.35))
+            if i > 0 and i % 512 == 0:
+                await get_tree().process_frame
         var pine_instance := MultiMeshInstance3D.new()
         pine_instance.multimesh = pine_mm
         var pine_material := StandardMaterial3D.new()
@@ -1246,7 +1299,7 @@ func _nearest_geo_place(position: Vector3) -> String:
 
 func _build_villages() -> void:
     if use_geo_map:
-        _build_geo_villages()
+        await _build_geo_villages()
         return
     var places := [
         {"name": "Los Corrales de Buelna", "z": -220.0},
@@ -1310,7 +1363,7 @@ func _add_house(at: Vector3, variant: int) -> void:
 
 func _build_trees() -> void:
     if use_geo_map:
-        _build_geo_trees()
+        await _build_geo_trees()
         return
     for i in range(125):
         var z := rng.randf_range(-270.0, 270.0)
