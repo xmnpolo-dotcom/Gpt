@@ -44,6 +44,7 @@ jobs:
           python3 - <<'PY'
           import json
           from pathlib import Path
+          from PIL import Image
           p = Path("cantabria3d/map_data.json")
           data = json.loads(p.read_text(encoding="utf-8"))
           assert len(data.get("route", [])) > 2, "La ruta de Cantabria está vacía"
@@ -57,7 +58,10 @@ jobs:
           patches = data.get("pnoa_patches", [])
           assert len(patches) >= 2000, f"Solo se descargaron {len(patches)} teselas PNOA 4K; la cobertura de Cantabria está incompleta"
           for patch in patches:
-              assert (Path("cantabria3d") / patch["file"]).is_file(), f"Falta la ortofoto local {patch['file']}"
+              tile_path = Path("cantabria3d") / patch["file"]
+              assert tile_path.is_file(), f"Falta la ortofoto local {patch['file']}"
+              with Image.open(tile_path) as tile_image:
+                  assert tile_image.format == "JPEG" and tile_image.size == (4096, 4096), f"Tesela PNOA no original 4K: {patch['file']}"
           for asset in ("cantabria_asphalt.png", "cantabria_paving.png", "cantabria_plaster.png", "cantabria_roof_tiles.png", "cantabria_gauge.png", "cantabria_needle.png", "cantabria_minimap.png", "cantabria_leaves.png"):
               assert (Path("cantabria3d") / asset).is_file(), f"Falta el recurso gráfico {asset}"
           print(f"Mapa validado: {len(data['roads'])} carreteras, {len(data['buildings'])} edificios 3D, {len(data.get('landcover', []))} zonas de terreno y {len(data['route'])} puntos de ruta.")
