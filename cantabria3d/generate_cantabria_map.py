@@ -24,10 +24,10 @@ import urllib.request
 from pathlib import Path
 from concurrent.futures import ThreadPoolExecutor, as_completed
 
-MIN_LAT, MAX_LAT = 43.205, 43.535
-MIN_LON, MAX_LON = -4.225, -3.615
+MIN_LAT, MAX_LAT = 42.75, 43.56
+MIN_LON, MAX_LON = -4.85, -3.15
 ORIGIN_LAT, ORIGIN_LON = 43.37, -3.92
-GRID_W, GRID_H = 768, 576
+GRID_W, GRID_H = 2048, 1280
 USER_AGENT = "VitaVehicle-Cantabria/0.2 (OpenStreetMap/Copernicus map build)"
 
 # El recorrido comienza en Santander; el resto de paradas queda conectado en orden.
@@ -374,8 +374,8 @@ def download_pnoa_detail_patches(output_dir: Path, route):
     """Download a 4K PNOA grid over the complete current Cantabria play rectangle."""
     output_dir.mkdir(parents=True, exist_ok=True)
     patches = []
-    patch_size_m = 3600.0
-    spacing_m = 3200.0
+    patch_size_m = 2500.0
+    spacing_m = 2300.0
     half = patch_size_m * 0.5
     endpoint = "https://www.ign.es/wms-inspire/pnoa-ma"
 
@@ -391,10 +391,10 @@ def download_pnoa_detail_patches(output_dir: Path, route):
             lat = ORIGIN_LAT + cz / 111132.0
             lon = ORIGIN_LON + cx / (111320.0 * math.cos(math.radians(ORIGIN_LAT)))
             centers.append((f"Sector {col + 1}-{row + 1}", lat, lon, cx, cz))
-    print(f"PNOA: preparando cuadrícula de {columns} x {rows} = {len(centers)} teselas 4K.")
+    print(f"PNOA Cantabria ampliada: cuadrícula de {columns} x {rows} = {len(centers)} teselas 4K.")
 
     def fetch_one(index: int, name: str, lat: float, lon: float, cx: float, cz: float):
-        filename = f"pnoa_detalle_{index:03d}.jpg"
+        filename = f"pnoa_ultra_{index:04d}.jpg"
         image_path = output_dir / filename
         if image_path.is_file() and image_path.stat().st_size > 100_000:
             return {
@@ -418,10 +418,13 @@ def download_pnoa_detail_patches(output_dir: Path, route):
                 req = urllib.request.Request(url, headers={"User-Agent": USER_AGENT, "Accept": "image/jpeg"})
                 with urllib.request.urlopen(req, timeout=110) as response:
                     raw = response.read()
-                image = Image.open(BytesIO(raw)).convert("RGB")
-                if image.size != (4096, 4096):
-                    image = image.resize((4096, 4096), Image.Resampling.LANCZOS)
-                image.save(image_path, format="JPEG", quality=92, optimize=True, progressive=True)
+                image = Image.open(BytesIO(raw))
+                if image.format != "JPEG" or image.size != (4096, 4096):
+                    raise RuntimeError(f"El IGN no devolvió un JPEG 4K exacto para {name}: {image.format} {image.size}")
+                image.verify()
+                # Conservar exactamente los bytes JPEG recibidos del servicio PNOA:
+                # no redimensionar ni volver a comprimir las teselas de detalle.
+                image_path.write_bytes(raw)
                 return {
                     "name": name, "center": [round(cx, 2), round(cz, 2)],
                     "size": [patch_size_m, patch_size_m], "file": filename,
