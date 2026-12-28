@@ -42,6 +42,7 @@ def package_files(
     repository: str,
     release_tag: str,
     max_bytes: int,
+    min_total_bytes: int,
 ) -> None:
     data = json.loads(map_data_path.read_text(encoding="utf-8"))
     patches = data.get("pnoa_patches", [])
@@ -134,6 +135,13 @@ def package_files(
         total_bytes += size_bytes
         total_tiles += len(tiles)
 
+    if total_bytes < min_total_bytes:
+        raise RuntimeError(
+            f"El mundo PNOA real solo suma {total_bytes / (1024 ** 3):.2f} GiB; "
+            f"se requieren al menos {min_total_bytes / (1024 ** 3):.2f} GiB. "
+            "No se publicará un mapa incompleto ni se rellenará con archivos artificiales."
+        )
+
     manifest = {
         "schema_version": 1,
         "version": f"cantabria-world-{release_tag}",
@@ -165,6 +173,7 @@ def main() -> None:
     parser.add_argument("--repository", required=True)
     parser.add_argument("--release-tag", required=True)
     parser.add_argument("--max-package-mib", type=int, default=450)
+    parser.add_argument("--min-total-gib", type=float, default=7.0)
     args = parser.parse_args()
     package_files(
         args.map_data,
@@ -174,6 +183,7 @@ def main() -> None:
         args.repository,
         args.release_tag,
         args.max_package_mib * 1024 * 1024,
+        int(args.min_total_gib * 1024 * 1024 * 1024),
     )
 
 
