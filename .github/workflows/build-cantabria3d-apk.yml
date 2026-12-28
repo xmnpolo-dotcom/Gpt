@@ -216,16 +216,17 @@ jobs:
           fi
           test -s map_data.json
 
-      - name: Verify real map loads at runtime
+      - name: Verify complete game startup on the real map
         working-directory: cantabria3d
         run: |
+          test -f smoke_test.gd
           set -o pipefail
-          godot --headless --path . --quit-after 3 --verbose 2>&1 | tee /tmp/godot-runtime.log
+          godot --headless --path . --script res://smoke_test.gd --verbose 2>&1 | tee /tmp/godot-runtime.log
           if grep -Eq 'SCRIPT ERROR:|ERROR: Failed to load script|Parse Error:' /tmp/godot-runtime.log; then
-            echo "El mapa provocó errores al arrancar la escena."
+            echo "Godot encontró errores durante la carga completa."
             exit 1
           fi
-          grep -F 'Mapa real de Cantabria cargado.' /tmp/godot-runtime.log
+          grep -F 'VitaVehicle full startup smoke test passed.' /tmp/godot-runtime.log
 
       - name: Export Android ARM64 APK
         working-directory: cantabria3d
@@ -260,13 +261,13 @@ jobs:
           PACKAGES=(cantabria3d/world_packages/cantabria-ortho-*.zip)
           test "${#PACKAGES[@]}" -gt 0
           if gh release view "$VITAVEHICLE_RELEASE_TAG" >/dev/null 2>&1; then
-            gh release upload "$VITAVEHICLE_RELEASE_TAG" "${PACKAGES[@]}" cantabria3d/world/manifest.json cantabria3d/build/VitaVehicle-Cantabria.apk cantabria3d/build/VitaVehicle-Cantabria.apk --clobber
+            gh release upload "$VITAVEHICLE_RELEASE_TAG" "${PACKAGES[@]}" cantabria3d/world/manifest.json cantabria3d/build/VitaVehicle-Cantabria.apk --clobber
             gh release edit "$VITAVEHICLE_RELEASE_TAG" --latest --title "VitaVehicle Cantabria World Data"
           else
             gh release create "$VITAVEHICLE_RELEASE_TAG" --latest \
               --title "VitaVehicle Cantabria World Data" \
               --notes "Ortofotos PNOA originales en sectores ZIP de menos de 450 MiB. Sin reducción de resolución ni recompresión."
-            gh release upload "$VITAVEHICLE_RELEASE_TAG" "${PACKAGES[@]}" cantabria3d/world/manifest.json
+            gh release upload "$VITAVEHICLE_RELEASE_TAG" "${PACKAGES[@]}" cantabria3d/world/manifest.json cantabria3d/build/VitaVehicle-Cantabria.apk
           fi
           echo "Publicado manifiesto y ${#PACKAGES[@]} paquetes PNOA."
 
