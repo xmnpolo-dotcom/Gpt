@@ -32,8 +32,8 @@ jobs:
         with:
           path: |
             cantabria3d/pnoa_cantabria.jpg
-            cantabria3d/pnoa_detalle_*.jpg
-          key: vitavehicle-pnoa-central-4k-v1
+            cantabria3d/pnoa_ultra_*.jpg
+          key: vitavehicle-pnoa-cantabria-ultra-4k-v2
 
       - name: Install image processing dependency
         run: python -m pip install --upgrade Pillow
@@ -51,11 +51,11 @@ jobs:
           assert len(data.get("buildings", [])) > 0, "No se descargaron edificios"
           assert any(len(b.get("footprint", [])) >= 3 for b in data["buildings"]), "Los edificios no tienen huellas poligonales"
           assert len(data.get("landcover", [])) > 0, "No se descargaron zonas verdes/agua"
-          assert data["grid"]["width"] >= 700 and data["grid"]["height"] >= 500, "El relieve tiene resolución insuficiente"
+          assert data["grid"]["width"] >= 2000 and data["grid"]["height"] >= 1200, "La malla de relieve de Cantabria está incompleta"
           assert len(data.get("grid", {}).get("elevations", [])) == data["grid"]["width"] * data["grid"]["height"], "La malla de elevación está incompleta"
           assert data.get("has_pnoa_orthophoto") and Path("cantabria3d/pnoa_cantabria.jpg").is_file(), "No se descargó la ortofoto PNOA general"
           patches = data.get("pnoa_patches", [])
-          assert len(patches) >= 5, f"Solo se descargaron {len(patches)} ortofotos de detalle; se necesitan al menos cinco"
+          assert len(patches) >= 2000, f"Solo se descargaron {len(patches)} teselas PNOA 4K; la cobertura de Cantabria está incompleta"
           for patch in patches:
               assert (Path("cantabria3d") / patch["file"]).is_file(), f"Falta la ortofoto local {patch['file']}"
           for asset in ("cantabria_asphalt.png", "cantabria_paving.png", "cantabria_plaster.png", "cantabria_roof_tiles.png", "cantabria_gauge.png", "cantabria_needle.png", "cantabria_minimap.png", "cantabria_leaves.png"):
@@ -76,7 +76,8 @@ jobs:
             --manifest cantabria3d/world/manifest.json \
             --repository xmnpolo-dotcom/Gpt \
             --release-tag "$VITAVEHICLE_RELEASE_TAG" \
-            --max-package-mib 450
+            --max-package-mib 450 \
+            --min-total-gib 7
 
       - name: Download realistic CC0 sedan model
         run: |
@@ -195,7 +196,8 @@ jobs:
       - name: Verify resource-only Android export preset
         run: |
           grep -F 'export_filter="all_resources"' cantabria3d/export_presets.cfg
-          grep -F 'exclude_filter="pnoa_detalle_*.jpg"' cantabria3d/export_presets.cfg
+          grep -F 'pnoa_cantabria.jpg' cantabria3d/export_presets.cfg
+          grep -F 'exclude_filter="pnoa_ultra_*.jpg,pnoa_detalle_*.jpg"' cantabria3d/export_presets.cfg
           grep -F 'permissions/internet=true' cantabria3d/export_presets.cfg
           test -f cantabria3d/WorldPackageManager.gd
           test -f cantabria3d/world/manifest.json
@@ -238,10 +240,13 @@ jobs:
           APK_SIZE=$(stat -c %s build/VitaVehicle-Cantabria.apk)
           echo "APK size: $APK_SIZE bytes"
           test "$APK_SIZE" -lt 1900000000 || { echo "APK is still too large for reliable direct installation."; exit 1; }
-          if unzip -Z1 build/VitaVehicle-Cantabria.apk | grep -q 'pnoa_detalle_'; then
+          APK_FILES=$(unzip -Z1 build/VitaVehicle-Cantabria.apk)
+          if grep -Eq 'pnoa_(detalle|ultra)_' <<< "$APK_FILES"; then
             echo "High-resolution tiles were accidentally embedded in the APK."
             exit 1
           fi
+          grep -F 'pnoa_cantabria.jpg' <<< "$APK_FILES" >/dev/null || { echo "La ortofoto base no está dentro del APK."; exit 1; }
+          grep -F 'cantabria_asphalt.png' <<< "$APK_FILES" >/dev/null || { echo "Faltan texturas PBR base."; exit 1; }
           echo "APK exportado y firmado; se validará con zipalign y apksigner."
           "$ANDROID_HOME/build-tools/34.0.0/zipalign" -c -v 4 build/VitaVehicle-Cantabria.apk
           "$ANDROID_HOME/build-tools/34.0.0/apksigner" verify --verbose build/VitaVehicle-Cantabria.apk
@@ -255,7 +260,7 @@ jobs:
           PACKAGES=(cantabria3d/world_packages/cantabria-ortho-*.zip)
           test "${#PACKAGES[@]}" -gt 0
           if gh release view "$VITAVEHICLE_RELEASE_TAG" >/dev/null 2>&1; then
-            gh release upload "$VITAVEHICLE_RELEASE_TAG" "${PACKAGES[@]}" cantabria3d/world/manifest.json --clobber
+            gh release upload "$VITAVEHICLE_RELEASE_TAG" "${PACKAGES[@]}" cantabria3d/world/manifest.json cantabria3d/build/VitaVehicle-Cantabria.apk cantabria3d/build/VitaVehicle-Cantabria.apk --clobber
             gh release edit "$VITAVEHICLE_RELEASE_TAG" --latest --title "VitaVehicle Cantabria World Data"
           else
             gh release create "$VITAVEHICLE_RELEASE_TAG" --latest \
