@@ -397,11 +397,18 @@ def download_pnoa_detail_patches(output_dir: Path, route):
         filename = f"pnoa_ultra_{index:04d}.jpg"
         image_path = output_dir / filename
         if image_path.is_file() and image_path.stat().st_size > 100_000:
-            return {
-                "name": name, "center": [round(cx, 2), round(cz, 2)],
-                "size": [patch_size_m, patch_size_m], "file": filename,
-                "resolution_m_per_pixel": round(patch_size_m / 4096.0, 3),
-            }
+            try:
+                with Image.open(image_path) as cached_image:
+                    if cached_image.format == "JPEG" and cached_image.size == (4096, 4096):
+                        cached_image.verify()
+                        return {
+                            "name": name, "center": [round(cx, 2), round(cz, 2)],
+                            "size": [patch_size_m, patch_size_m], "file": filename,
+                            "resolution_m_per_pixel": round(patch_size_m / 4096.0, 3),
+                        }
+            except Exception:
+                pass
+            image_path.unlink(missing_ok=True)
 
         center_x, center_y = _web_mercator(lat, lon)
         params = urllib.parse.urlencode({
@@ -413,7 +420,7 @@ def download_pnoa_detail_patches(output_dir: Path, route):
         })
         url = endpoint + "?" + params
         last_error = None
-        for attempt in range(3):
+        for attempt in range(6):
             try:
                 req = urllib.request.Request(url, headers={"User-Agent": USER_AGENT, "Accept": "image/jpeg"})
                 with urllib.request.urlopen(req, timeout=110) as response:
@@ -432,14 +439,14 @@ def download_pnoa_detail_patches(output_dir: Path, route):
                 }
             except Exception as exc:
                 last_error = exc
-                if attempt < 2:
-                    wait = 5 * (attempt + 1)
-                    print(f"PNOA tesela {name}: reintento {attempt + 2}/3 en {wait}s ({exc})")
+                if attempt < 5:
+                    wait = min(120, 15 * (2 ** attempt))
+                    print(f"PNOA tesela {name}: reintento {attempt + 2}/6 en {wait}s ({exc})")
                     time.sleep(wait)
         print(f"AVISO: no se pudo descargar la tesela PNOA {name}: {last_error}")
         return None
 
-    with ThreadPoolExecutor(max_workers=4) as executor:
+    # El WMS del IGN responde con HTTP 500 si recibe demasiadas peticiones simultáneas.\n    # Dos conexiones y reintentos largos permiten completar las teselas que fallaron sin saltárselas.\n    with ThreadPoolExecutor(max_workers=2) as executor:
         futures = {
             executor.submit(fetch_one, index, name, lat, lon, cx, cz): (index, name)
             for index, (name, lat, lon, cx, cz) in enumerate(centers)
