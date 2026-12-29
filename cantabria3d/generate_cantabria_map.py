@@ -446,7 +446,8 @@ def download_pnoa_detail_patches(output_dir: Path, route):
         print(f"AVISO: no se pudo descargar la tesela PNOA {name}: {last_error}")
         return None
 
-    # El WMS del IGN responde con HTTP 500 si recibe demasiadas peticiones simultáneas.\n    # Dos conexiones y reintentos largos permiten completar las teselas que fallaron sin saltárselas.\n    with ThreadPoolExecutor(max_workers=2) as executor:
+    # El WMS del IGN responde con HTTP 500 si recibe demasiadas peticiones simultáneas.
+    # Dos conexiones y reintentos largos permiten completar las teselas que fallaron sin saltárselas.\n    with ThreadPoolExecutor(max_workers=2) as executor:
         futures = {
             executor.submit(fetch_one, index, name, lat, lon, cx, cz): (index, name)
             for index, (name, lat, lon, cx, cz) in enumerate(centers)
