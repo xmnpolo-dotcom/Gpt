@@ -1,0 +1,389 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no">
+<meta name="theme-color" content="#111a16">
+<title>WORLD DOMINION</title>
+<style>
+:root{--bg:#111a16;--panel:#1b2821;--panel2:#223229;--line:#3a5142;--gold:#d8b45b;--green:#8eaa78;--red:#bd655b;--muted:#a9b5a6;--ink:#f0eee3}
+*{box-sizing:border-box}html,body{height:100%;margin:0;background:var(--bg);color:var(--ink);font-family:Arial,Helvetica,sans-serif;overflow:hidden}
+button{border:1px solid #536a56;background:#354b3a;color:#f6f1df;border-radius:7px;padding:8px 10px;font-weight:700;font-size:12px;cursor:pointer}
+button:active{transform:scale(.98)}button:disabled{opacity:.35;cursor:not-allowed}
+#app{height:100%;display:flex;flex-direction:column;background:radial-gradient(ellipse at 50% 35%,#26372b 0,#111a16 72%)}
+header{height:58px;flex-shrink:0;display:flex;align-items:center;justify-content:space-between;padding:6px 12px;border-bottom:1px solid #455744;background:#17221c;gap:12px}
+.brand{font-family:Georgia,serif;letter-spacing:2px;color:var(--gold);font-size:20px;font-weight:bold;white-space:nowrap}.tagline{font-size:9px;color:#aab7a8;letter-spacing:1.6px}
+#resources{display:flex;gap:7px;align-items:center;justify-content:flex-end;flex-wrap:nowrap;overflow:hidden}
+.resource{background:#24342a;border:1px solid #405744;border-radius:6px;padding:5px 8px;min-width:69px;text-align:center}
+.resource b{display:block;font-size:14px;color:#f2df9d;font-variant-numeric:tabular-nums}.resource small{font-size:9px;color:#aeb9aa}
+#turnBox{display:flex;align-items:center;gap:8px;white-space:nowrap}#turnNo{font-size:12px;color:#eee0b0}
+main{min-height:0;flex:1;display:grid;grid-template-columns:205px minmax(0,1fr) 250px;gap:7px;padding:7px}
+.panel{min-height:0;background:linear-gradient(180deg,#1d2b23,#17231c);border:1px solid #405544;border-radius:9px;overflow:hidden;display:flex;flex-direction:column}
+.panel h3{margin:0;padding:10px 11px;font-size:11px;letter-spacing:1.3px;color:var(--gold);border-bottom:1px solid #394d3d;text-transform:uppercase}
+#regionList{overflow:auto;padding:5px;flex:1}
+.region-row{display:flex;align-items:center;justify-content:space-between;padding:7px 8px;margin:2px 0;border-radius:5px;border:1px solid transparent;background:#24342a;font-size:11px;gap:5px}
+.region-row.active{border-color:var(--gold);background:#394632}.region-row .owner-dot{width:7px;height:7px;border-radius:50%;display:inline-block;margin-right:6px;background:#ad6660}
+.region-row.owned .owner-dot{background:var(--gold)}.region-row .tiny{color:#acb8a9;font-size:9px}
+#mapPanel{position:relative;background:radial-gradient(ellipse at 50% 48%,#394536 0,#29382c 55%,#202e25 100%);border:1px solid #51634d;border-radius:9px;overflow:hidden;min-width:0}
+#mapTitle{position:absolute;top:8px;left:10px;z-index:2;font:11px Georgia,serif;letter-spacing:2px;color:#e5d7a5;text-shadow:0 1px 3px #000}
+#mapLegend{position:absolute;bottom:7px;left:10px;z-index:2;display:flex;gap:9px;background:#18231cce;padding:5px 7px;border-radius:5px;font-size:9px;color:#cbd2c4}
+.legend-dot{display:inline-block;width:7px;height:7px;border-radius:50%;margin-right:4px;background:var(--gold)}.legend-dot.enemy{background:#c66c60}.legend-dot.neutral{background:#9da99c}
+#mapSvg{width:100%;height:100%;display:block;touch-action:pan-y}
+.land{fill:#66745b;stroke:#8b9678;stroke-width:2;opacity:.8}.land2{fill:#78836a;stroke:#98a184;stroke-width:1.5;opacity:.8}
+.gridline{stroke:#d9d2a0;stroke-width:.7;opacity:.12;stroke-dasharray:3 7}
+.link{stroke:#d6cda0;stroke-width:1.3;stroke-dasharray:4 5;opacity:.33}
+.node{cursor:pointer;outline:none}.node circle{stroke:#26372b;stroke-width:2.6;fill:#ba6b61}.node.player circle{fill:#dfbd65;stroke:#fff0b5}.node.neutral circle{fill:#9ca89a}.node.capital circle{stroke-width:4;stroke:#f8eab9}
+.node text{font:bold 10px Arial;fill:#fff9e7;text-anchor:middle;dominant-baseline:middle;paint-order:stroke;stroke:#28362c;stroke-width:3px;stroke-linejoin:round;pointer-events:none}
+.node.selected circle{stroke:#fff;stroke-width:4.5;filter:drop-shadow(0 0 5px #fff)}
+.node.target circle{stroke:#eacb68;stroke-width:5;filter:drop-shadow(0 0 8px #f4d36a)}
+.node.source circle{stroke:#8fd3a0;stroke-width:5}
+#mapFooter{position:absolute;top:8px;right:9px;color:#b9c3b4;font-size:9px;background:#17231ccc;padding:5px 7px;border-radius:4px}
+#rightPanel{overflow:auto}
+#regionInfo{padding:10px 11px;border-bottom:1px solid #3a4e3d}
+#selectedName{font:18px Georgia,serif;color:#f1dfab;margin-bottom:3px}
+#selectedSub{font-size:10px;color:#aab7a7;margin-bottom:9px}
+.statgrid{display:grid;grid-template-columns:1fr 1fr;gap:5px}
+.stat{background:#26382c;padding:6px;border-radius:5px}.stat small{display:block;font-size:9px;color:#a9b5a6}.stat b{font-size:13px;color:#e9e3ce}
+#actions{padding:9px 10px;display:grid;grid-template-columns:1fr 1fr;gap:6px}
+#actions .wide{grid-column:1/-1}
+.action-note{font-size:9px;color:#a9b7a7;padding:0 10px 8px;line-height:1.4}
+#attackBox{padding:9px 10px;border-top:1px solid #3a4e3d;display:none}
+#attackBox label{display:flex;justify-content:space-between;font-size:10px;color:#d9decf}
+#troopRange{width:100%;margin:7px 0;accent-color:var(--gold)}
+#attackBtn{width:100%;background:#7c443d;border-color:#b87365}
+#diplomacy{padding:8px 10px;border-top:1px solid #3a4e3d;display:flex;gap:6px}
+#diplomacy button{flex:1}
+footer{height:52px;flex-shrink:0;border-top:1px solid #405443;background:#17221c;display:flex;align-items:center;justify-content:space-between;padding:5px 10px;gap:8px}
+#footerMsg{font-size:10px;color:#a9b7a8;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+#endTurn{background:#9a7a3d;border-color:#e4c66e;color:#171c15;padding:10px 18px;font-size:13px;white-space:nowrap}
+#overlay{position:fixed;inset:0;z-index:10;background:linear-gradient(130deg,#111a16f5,#202e24f7);display:flex;align-items:center;justify-content:center;padding:18px}
+#startCard{width:min(560px,96vw);padding:24px;border:1px solid #647454;border-radius:13px;background:linear-gradient(145deg,#29392c,#17221c);box-shadow:0 20px 70px #0009;text-align:center}
+#startCard h1{font:30px Georgia,serif;color:var(--gold);letter-spacing:3px;margin:2px 0 5px}
+#startCard .sub{font-size:10px;letter-spacing:3px;color:#b5c1a8;margin-bottom:19px}
+#startCard p{font-size:13px;line-height:1.55;color:#d4dacb;text-align:left}
+#startCard .startbuttons{display:flex;gap:8px;justify-content:center;margin-top:18px;flex-wrap:wrap}
+#startCard button{font-size:13px;padding:11px 18px}.primary{background:#90733d;border-color:#e1c36d;color:#181d16}
+#toast{position:fixed;z-index:20;left:50%;bottom:64px;transform:translate(-50%,20px);opacity:0;pointer-events:none;background:#e6d39a;color:#172019;border:1px solid #fff0b7;border-radius:8px;padding:9px 14px;font-size:12px;font-weight:bold;box-shadow:0 5px 25px #0008;transition:all .22s;max-width:90vw;text-align:center}
+#toast.show{opacity:1;transform:translate(-50%,0)}
+@media(max-width:850px){main{grid-template-columns:155px minmax(0,1fr) 210px;gap:5px;padding:5px}.brand{font-size:16px}.resource{min-width:56px;padding:4px 5px}.resource b{font-size:12px}header{padding:5px 7px}.panel h3{padding:8px;font-size:10px}#selectedName{font-size:16px}}
+@media(max-height:460px){header{height:49px}.resource{padding:3px 5px}main{padding:4px}footer{height:46px}.panel h3{padding:7px}}
+</style>
+</head>
+<body>
+<div id="app">
+<header>
+  <div><div class="brand">WORLD DOMINION</div><div class="tagline">EL MUNDO ES EL TABLERO</div></div>
+  <div id="resources">
+    <div class="resource"><b id="money">1.200</b><small>💰 DINERO</small></div>
+    <div class="resource"><b id="oil">800</b><small>🛢️ PETRÓLEO</small></div>
+    <div class="resource"><b id="steel">900</b><small>🔩 ACERO</small></div>
+    <div class="resource"><b id="food">1.000</b><small>🌾 ALIMENTOS</small></div>
+    <div class="resource"><b id="manpower">60.000</b><small>👥 PERSONAL</small></div>
+  </div>
+  <div id="turnBox"><span id="turnNo">TURNO 1</span></div>
+</header>
+<main>
+  <section class="panel">
+    <h3>Provincias del mundo</h3>
+    <div id="regionList"></div>
+  </section>
+  <section id="mapPanel">
+    <div id="mapTitle">MAPA POLÍTICO · OPERACIONES GLOBALES</div>
+    <div id="mapFooter">CAMPAÑA: ESPAÑA · OFFLINE</div>
+    <svg id="mapSvg" viewBox="0 0 1000 560" preserveAspectRatio="xMidYMid meet" aria-label="Mapa estratégico mundial">
+      <defs>
+        <pattern id="mapgrain" width="17" height="17" patternUnits="userSpaceOnUse"><circle cx="2" cy="3" r=".7" fill="#e1dfbd" opacity=".14"/><circle cx="13" cy="12" r=".6" fill="#e1dfbd" opacity=".1"/></pattern>
+      </defs>
+      <g class="gridline"><path d="M0 140H1000M0 280H1000M0 420H1000M250 0V560M500 0V560M750 0V560"/></g>
+      <g>
+        <path class="land" d="M70 115L110 70 180 55 232 78 275 70 314 105 290 145 259 160 246 205 214 225 191 265 159 257 145 220 112 203 93 164Z"/>
+        <path class="land2" d="M245 277L276 296 294 340 286 385 312 429 296 483 266 520 248 480 235 434 215 391 220 341Z"/>
+        <path class="land" d="M430 105L463 81 499 94 514 119 543 118 556 142 530 164 506 160 492 184 466 174 447 153Z"/>
+        <path class="land" d="M455 203L500 185 536 199 548 230 528 261 514 300 488 339 469 321 457 279 438 242Z"/>
+        <path class="land2" d="M533 94L584 62 646 72 696 61 753 82 799 88 848 123 835 164 792 184 754 166 722 190 673 170 642 198 610 174 573 183 550 145Z"/>
+        <path class="land" d="M805 337L844 321 886 337 911 365 889 397 847 402 813 380Z"/>
+        <path class="land2" d="M909 157L925 148 941 164 937 196 920 205 907 185Z"/>
+        <path class="land2" d="M380 65L403 46 425 54 421 83 399 91Z"/>
+        <path class="land2" d="M866 260L883 250 895 267 882 286 865 279Z"/>
+        <rect x="0" y="0" width="1000" height="560" fill="url(#mapgrain)" opacity=".55"/>
+      </g>
+      <g id="mapLinks"></g><g id="mapNodes"></g>
+    </svg>
+    <div id="mapLegend"><span><i class="legend-dot"></i>Tu territorio</span><span><i class="legend-dot enemy"></i>IA / rival</span><span><i class="legend-dot neutral"></i>Neutral</span></div>
+  </section>
+  <aside class="panel" id="rightPanel">
+    <h3>Centro de mando</h3>
+    <div id="regionInfo">
+      <div id="selectedName">Madrid</div>
+      <div id="selectedSub">España · Capital nacional</div>
+      <div class="statgrid">
+        <div class="stat"><small>Control</small><b id="ownerValue">Jugador</b></div>
+        <div class="stat"><small>Ejército</small><b id="troopsValue">13.500</b></div>
+        <div class="stat"><small>Infraestructura</small><b id="infraValue">2</b></div>
+        <div class="stat"><small>Defensa</small><b id="defenseValue">1</b></div>
+      </div>
+    </div>
+    <div id="actions">
+      <button id="recruitBtn" onclick="recruit()">➕ Reclutar</button>
+      <button id="factoryBtn" onclick="buildFactory()">🏭 Fábrica</button>
+      <button id="fortBtn" onclick="fortify()">🛡️ Fortificar</button>
+      <button id="researchBtn" onclick="research()">🔬 Investigar</button>
+      <button class="wide" id="setSourceBtn" onclick="setSource()">⚑ Usar como origen</button>
+      <button class="wide" id="saveBtn" onclick="saveGame()">💾 Guardar partida</button>
+    </div>
+    <div class="action-note" id="actionHint">Selecciona una provincia propia para reclutar, construir o preparar un ataque.</div>
+    <div id="attackBox">
+      <label><span>Fuerza de invasión</span><b id="unitsLabel">8.000</b></label>
+      <input id="troopRange" type="range" min="1000" max="10000" step="500" value="8000" oninput="updateAttackRange()">
+      <button id="attackBtn" onclick="attack()">⚔️ Lanzar ataque automático</button>
+    </div>
+    <div id="diplomacy">
+      <button onclick="proposeTruce()">🕊️ Proponer tregua</button>
+      <button onclick="showRules()">ℹ️ Ayuda</button>
+    </div>
+  </aside>
+</main>
+<footer><div id="footerMsg">España inicia la campaña. Expande tus fronteras y protege Madrid.</div><button id="endTurn" onclick="endTurn()">FINALIZAR TURNO ▶</button></footer>
+</div>
+<div id="toast"></div>
+<div id="overlay">
+  <div id="startCard">
+    <h1>WORLD DOMINION</h1>
+    <div class="sub">ESTRATEGIA GLOBAL · CAMPAÑA OFFLINE</div>
+    <p>El mapa está dividido en provincias estratégicas agrupadas bajo gobiernos nacionales. Empiezas con España: administra recursos, recluta tropas, levanta fábricas y fortificaciones y conquista territorios vecinos.</p>
+    <p><b>Combate automático:</b> selecciona una provincia española y después una provincia rival conectada. Ajusta el tamaño de la fuerza y lanza la ofensiva. La IA actúa al finalizar cada turno.</p>
+    <div class="startbuttons"><button class="primary" onclick="newGame()">INICIAR CAMPAÑA</button><button id="continueBtn" onclick="continueGame()">CONTINUAR PARTIDA</button></div>
+  </div>
+</div>
+<script>
+"use strict";
+const START = [
+{id:"galicia",name:"Galicia",country:"España",owner:"player",x:472,y:190,capital:false,troops:7000,fort:0,factory:0,pop:2.7,money:22,steel:7,food:12,neighbors:["madrid","portugal"]},
+{id:"madrid",name:"Madrid",country:"España",owner:"player",x:492,y:233,capital:true,troops:13500,fort:1,factory:1,pop:6.8,money:45,steel:12,food:18,neighbors:["galicia","andalucia","cataluna","portugal"]},
+{id:"andalucia",name:"Andalucía",country:"España",owner:"player",x:478,y:279,capital:false,troops:9500,fort:0,factory:0,pop:8.5,money:28,steel:8,food:24,neighbors:["madrid","cataluna","magreb"]},
+{id:"cataluna",name:"Cataluña",country:"España",owner:"player",x:526,y:216,capital:false,troops:11000,fort:0,factory:1,pop:7.8,money:40,steel:16,food:13,neighbors:["madrid","andalucia","occitania"]},
+{id:"portugal",name:"Portugal",country:"Portugal",owner:"portugal",x:438,y:235,capital:true,troops:14500,fort:1,factory:1,pop:10.4,money:27,steel:8,food:17,neighbors:["galicia","madrid"]},
+{id:"normandy",name:"Normandía",country:"Francia",owner:"france",x:542,y:151,capital:true,troops:17000,fort:1,factory:1,pop:14,money:40,steel:14,food:12,neighbors:["occitania","britain","ruhr"]},
+{id:"occitania",name:"Occitania",country:"Francia",owner:"france",x:548,y:204,capital:false,troops:19000,fort:1,factory:1,pop:12,money:34,steel:13,food:18,neighbors:["cataluna","normandy","bavaria","lombardy"]},
+{id:"britain",name:"Inglaterra",country:"Reino Unido",owner:"uk",x:510,y:126,capital:true,troops:22000,fort:1,factory:1,pop:22,money:46,steel:15,food:14,neighbors:["normandy","scotland"]},
+{id:"scotland",name:"Escocia",country:"Reino Unido",owner:"uk",x:500,y:91,capital:false,troops:9000,fort:0,factory:0,pop:5.5,money:15,steel:9,food:8,neighbors:["britain"]},
+{id:"ruhr",name:"Renania",country:"Alemania",owner:"germany",x:585,y:158,capital:true,troops:21000,fort:1,factory:2,pop:18,money:42,steel:26,food:10,neighbors:["normandy","bavaria","poland"]},
+{id:"bavaria",name:"Baviera",country:"Alemania",owner:"germany",x:602,y:205,capital:false,troops:16000,fort:1,factory:1,pop:13,money:32,steel:18,food:13,neighbors:["ruhr","occitania","lombardy","poland"]},
+{id:"lombardy",name:"Lombardía",country:"Italia",owner:"italy",x:620,y:238,capital:true,troops:15000,fort:1,factory:1,pop:10,money:35,steel:13,food:12,neighbors:["bavaria","occitania","rome"]},
+{id:"rome",name:"Roma",country:"Italia",owner:"italy",x:631,y:280,capital:false,troops:11000,fort:0,factory:0,pop:8,money:25,steel:8,food:17,neighbors:["lombardy","anatolia"]},
+{id:"poland",name:"Polonia",country:"Polonia",owner:"poland",x:654,y:165,capital:true,troops:19000,fort:1,factory:1,pop:37,money:26,steel:17,food:19,neighbors:["ruhr","bavaria","kyiv"]},
+{id:"kyiv",name:"Ucrania",country:"Ucrania",owner:"ukraine",x:698,y:207,capital:true,troops:23000,fort:1,factory:1,pop:36,money:20,steel:18,food:35,neighbors:["poland","moscow","anatolia"]},
+{id:"moscow",name:"Moscú",country:"Rusia",owner:"russia",x:755,y:145,capital:true,troops:29000,fort:2,factory:2,pop:20,money:40,steel:24,food:15,neighbors:["kyiv","siberia"]},
+{id:"siberia",name:"Siberia occidental",country:"Rusia",owner:"russia",x:840,y:123,capital:false,troops:19000,fort:1,factory:1,pop:14,money:22,steel:30,food:8,neighbors:["moscow","china"]},
+{id:"anatolia",name:"Anatolia",country:"Turquía",owner:"turkey",x:678,y:260,capital:true,troops:18000,fort:1,factory:1,pop:25,money:27,steel:15,food:18,neighbors:["kyiv","rome","egypt","arabia"]},
+{id:"magreb",name:"Magreb",country:"Argelia",owner:"algeria",x:526,y:323,capital:true,troops:12000,fort:0,factory:1,pop:13,money:22,steel:8,food:12,neighbors:["andalucia","egypt","sahel"]},
+{id:"egypt",name:"Egipto",country:"Egipto",owner:"egypt",x:612,y:333,capital:true,troops:16000,fort:1,factory:1,pop:110,money:26,steel:11,food:20,neighbors:["magreb","anatolia","arabia","sahel"]},
+{id:"arabia",name:"Arabia",country:"Arabia Saudí",owner:"saudi",x:704,y:324,capital:true,troops:17000,fort:1,factory:1,pop:36,money:52,steel:12,food:9,neighbors:["egypt","anatolia","india"]},
+{id:"sahel",name:"Sahel",country:"Níger",owner:"niger",x:555,y:394,capital:true,troops:8000,fort:0,factory:0,pop:26,money:10,steel:5,food:13,neighbors:["magreb","egypt","congo"]},
+{id:"congo",name:"Cuenca del Congo",country:"Congo",owner:"congo",x:620,y:422,capital:true,troops:9000,fort:0,factory:0,pop:105,money:12,steel:13,food:15,neighbors:["sahel","southafrica"]},
+{id:"southafrica",name:"Sudáfrica",country:"Sudáfrica",owner:"southafrica",x:638,y:507,capital:true,troops:14000,fort:1,factory:1,pop:60,money:23,steel:23,food:14,neighbors:["congo"]},
+{id:"canada",name:"Canadá",country:"Canadá",owner:"canada",x:197,y:125,capital:true,troops:18000,fort:1,factory:1,pop:40,money:33,steel:24,food:22,neighbors:["quebec","california"]},
+{id:"quebec",name:"Quebec",country:"Canadá",owner:"canada",x:259,y:161,capital:false,troops:9000,fort:0,factory:0,pop:8,money:15,steel:10,food:10,neighbors:["canada","texas"]},
+{id:"california",name:"California",country:"Estados Unidos",owner:"usa",x:128,y:255,capital:false,troops:19000,fort:1,factory:2,pop:39,money:48,steel:18,food:13,neighbors:["canada","texas","mexico"]},
+{id:"texas",name:"Texas",country:"Estados Unidos",owner:"usa",x:222,y:303,capital:true,troops:22000,fort:1,factory:2,pop:30,money:45,steel:23,food:18,neighbors:["quebec","california","mexico"]},
+{id:"mexico",name:"México",country:"México",owner:"mexico",x:224,y:367,capital:true,troops:17000,fort:1,factory:1,pop:128,money:22,steel:13,food:23,neighbors:["california","texas","brazil"]},
+{id:"brazil",name:"Brasil",country:"Brasil",owner:"brazil",x:390,y:405,capital:true,troops:21000,fort:1,factory:1,pop:214,money:33,steel:20,food:32,neighbors:["mexico","argentina"]},
+{id:"argentina",name:"Argentina",country:"Argentina",owner:"argentina",x:423,y:493,capital:true,troops:13000,fort:0,factory:1,pop:46,money:20,steel:10,food:24,neighbors:["brazil"]},
+{id:"india",name:"India",country:"India",owner:"india",x:781,y:287,capital:true,troops:25000,fort:1,factory:2,pop:1400,money:30,steel:21,food:30,neighbors:["arabia","china","indonesia"]},
+{id:"china",name:"China",country:"China",owner:"china",x:851,y:225,capital:true,troops:34000,fort:2,factory:3,pop:1410,money:52,steel:42,food:38,neighbors:["siberia","india","japan","indonesia"]},
+{id:"japan",name:"Japón",country:"Japón",owner:"japan",x:930,y:229,capital:true,troops:18000,fort:1,factory:2,pop:125,money:42,steel:20,food:12,neighbors:["china"]},
+{id:"indonesia",name:"Indonesia",country:"Indonesia",owner:"indonesia",x:858,y:365,capital:true,troops:15000,fort:0,factory:1,pop:280,money:24,steel:12,food:24,neighbors:["china","india","australia"]},
+{id:"australia",name:"Australia",country:"Australia",owner:"australia",x:906,y:458,capital:true,troops:13000,fort:1,factory:1,pop:27,money:28,steel:26,food:18,neighbors:["indonesia"]}
+];
+const FACTIONS = {
+player:"España",portugal:"Portugal",france:"Francia",uk:"Reino Unido",germany:"Alemania",italy:"Italia",poland:"Polonia",ukraine:"Ucrania",russia:"Rusia",turkey:"Turquía",algeria:"Argelia",egypt:"Egipto",saudi:"Arabia Saudí",niger:"Níger",congo:"Congo",southafrica:"Sudáfrica",canada:"Canadá",usa:"Estados Unidos",mexico:"México",brazil:"Brasil",argentina:"Argentina",india:"India",china:"China",japan:"Japón",indonesia:"Indonesia",australia:"Australia"
+};
+let game, selectedId="madrid", sourceId="madrid", targetId=null, toastTimer=null;
+const el=id=>document.getElementById(id);
+const fmt=n=>Math.floor(n).toLocaleString("es-ES");
+function cloneStart(){return START.map(r=>({...r,neighbors:[...r.neighbors]}));}
+function freshGame(){return {turn:1,active:true,regions:cloneStart(),resources:{money:1200,oil:800,steel:900,food:1000,manpower:60000},tech:0,truce:{},history:["La campaña de España ha comenzado."],difficulty:"normal"};}
+function region(id){return game.regions.find(r=>r.id===id);}
+function ownerName(id){return FACTIONS[id]||id;}
+function isPlayer(r){return r&&r.owner==="player";}
+function toast(message){const t=el("toast");t.textContent=message;t.classList.add("show");clearTimeout(toastTimer);toastTimer=setTimeout(()=>t.classList.remove("show"),2300);}
+function message(text){el("footerMsg").textContent=text;game.history.unshift("Turno "+game.turn+": "+text);game.history=game.history.slice(0,35);}
+function saveGame(){try{localStorage.setItem("worldDominionSave",JSON.stringify(game));toast("Partida guardada en este dispositivo.");}catch(e){toast("No se pudo guardar la partida.");}}
+function savedExists(){return !!localStorage.getItem("worldDominionSave");}
+function continueGame(){try{const data=JSON.parse(localStorage.getItem("worldDominionSave"));if(!data||!data.regions)throw new Error("save");game=data;selectedId=game.regions.find(r=>r.owner==="player")?.id||"madrid";sourceId=selectedId;targetId=null;el("overlay").style.display="none";render();toast("Partida recuperada.");}catch(e){toast("No hay una partida guardada válida.");}}
+function newGame(){game=freshGame();selectedId="madrid";sourceId="madrid";targetId=null;el("overlay").style.display="none";render();saveGame();toast("España está lista. El mundo espera.");}
+function showExitPrompt(){saveGame();toast("Partida guardada. Puedes cerrar la aplicación.");}
+window.showExitPrompt=showExitPrompt;
+function showRules(){toast("Selecciona una provincia propia y luego una rival conectada para atacar. Los edificios son instantáneos.");}
+function init(){
+  el("continueBtn").disabled=!savedExists();
+  if(savedExists())el("continueBtn").textContent="CONTINUAR PARTIDA";
+  game=freshGame();
+  render();
+}
+function renderResources(){
+  ["money","oil","steel","food","manpower"].forEach(k=>el(k).textContent=fmt(game.resources[k]));
+  el("turnNo").textContent="TURNO "+game.turn;
+}
+function renderList(){
+  const list=el("regionList");list.innerHTML="";
+  const sorted=[...game.regions].sort((a,b)=>a.country.localeCompare(b.country,"es")||a.name.localeCompare(b.name,"es"));
+  sorted.forEach(r=>{
+    const row=document.createElement("div");row.className="region-row"+(isPlayer(r)?" owned":"")+(r.id===selectedId?" active":"");
+    row.innerHTML='<span><i class="owner-dot"></i>'+r.name+'</span><span class="tiny">'+(isPlayer(r)?"TUYA":ownerName(r.owner).toUpperCase())+'</span>';
+    row.onclick=()=>selectRegion(r.id);list.appendChild(row);
+  });
+}
+function renderMap(){
+  const links=el("mapLinks"),nodes=el("mapNodes");links.innerHTML="";nodes.innerHTML="";
+  const svgNS="http://www.w3.org/2000/svg";
+  game.regions.forEach(r=>{
+    r.neighbors.forEach(id=>{
+      const n=region(id);if(!n||r.id.localeCompare(id)>0)return;
+      const line=document.createElementNS(svgNS,"line");line.setAttribute("x1",r.x);line.setAttribute("y1",r.y);line.setAttribute("x2",n.x);line.setAttribute("y2",n.y);line.setAttribute("class","link");links.appendChild(line);
+    });
+  });
+  game.regions.forEach(r=>{
+    const g=document.createElementNS(svgNS,"g");g.setAttribute("class","node"+(isPlayer(r)?" player":"")+(r.owner==="neutral"?" neutral":"")+(r.capital?" capital":"")+(r.id===selectedId?" selected":"")+(r.id===sourceId?" source":"")+(r.id===targetId?" target":""));
+    g.setAttribute("transform","translate("+r.x+" "+r.y+")");
+    const c=document.createElementNS(svgNS,"circle");c.setAttribute("r",r.capital?12:9);g.appendChild(c);
+    const t=document.createElementNS(svgNS,"text");t.setAttribute("y",1);t.textContent=r.name.slice(0,2).toUpperCase();g.appendChild(t);
+    const title=document.createElementNS(svgNS,"title");title.textContent=r.name+" · "+r.country+" · "+ownerName(r.owner);g.appendChild(title);
+    g.onclick=()=>selectRegion(r.id);nodes.appendChild(g);
+  });
+}
+function renderInfo(){
+  const r=region(selectedId)||region("madrid");
+  el("selectedName").textContent=r.name;
+  el("selectedSub").textContent=r.country+(r.capital?" · Capital nacional":" · Provincia estratégica");
+  el("ownerValue").textContent=isPlayer(r)?"España":ownerName(r.owner);
+  el("troopsValue").textContent=fmt(r.troops);
+  el("infraValue").textContent=1+r.factory;
+  el("defenseValue").textContent=r.fort;
+  const own=isPlayer(r);
+  ["recruitBtn","factoryBtn","fortBtn","researchBtn","setSourceBtn"].forEach(id=>el(id).disabled=!own);
+  el("attackBox").style.display=targetId?"block":"none";
+  if(targetId){
+    const src=region(sourceId),dst=region(targetId);
+    if(src&&dst){
+      const max=Math.max(1000,Math.floor(src.troops/1000)*1000);
+      const slider=el("troopRange");slider.max=max;slider.min=1000;slider.value=Math.max(1000,Math.min(Number(slider.value)||max, max));
+      el("unitsLabel").textContent=fmt(Number(slider.value));
+      el("attackBtn").disabled=Number(slider.value)>src.troops||game.resources.oil<30;
+    }
+  }
+  el("actionHint").textContent=own?"Recluta o construye al instante. Selecciona después una provincia rival conectada para preparar la ofensiva.":"Territorio rival. Selecciona una provincia española conectada como origen para preparar el ataque.";
+}
+function render(){
+  renderResources();renderList();renderMap();renderInfo();
+  const owned=game.regions.filter(isPlayer).length;
+  el("mapFooter").textContent="ESPAÑA · "+owned+"/"+game.regions.length+" PROVINCIAS";
+}
+function selectRegion(id){
+  const r=region(id);if(!r)return;
+  if(isPlayer(r)){
+    selectedId=id;sourceId=id;targetId=null;
+  }else if(sourceId&&isPlayer(region(sourceId))&&region(sourceId).neighbors.includes(id)){
+    selectedId=id;targetId=id;
+  }else{
+    selectedId=id;targetId=null;
+  }
+  render();
+  if(targetId)toast(r.name+" seleccionado como objetivo. Ajusta las tropas.");
+}
+function setSource(){const r=region(selectedId);if(!isPlayer(r))return;sourceId=r.id;targetId=null;toast(r.name+" es el origen de operaciones.");render();}
+function updateAttackRange(){el("unitsLabel").textContent=fmt(Number(el("troopRange").value));}
+function spend(cost){for(const k in cost){if(game.resources[k]<cost[k]){toast("Recursos insuficientes: "+k+".");return false;}}for(const k in cost)game.resources[k]-=cost[k];return true;}
+function recruit(){
+  const r=region(selectedId);if(!isPlayer(r))return;
+  if(!spend({money:180,food:45,manpower:6000}))return;
+  r.troops+=4000;game.resources.manpower-=6000;message("Se han reclutado 4.000 soldados en "+r.name+".");render();saveGame();
+}
+function buildFactory(){
+  const r=region(selectedId);if(!isPlayer(r))return;
+  if(!spend({money:260,steel:90}))return;
+  r.factory++;message("Fábrica construida en "+r.name+". La producción aumenta.");render();saveGame();
+}
+function fortify(){
+  const r=region(selectedId);if(!isPlayer(r))return;
+  if(!spend({money:160,steel:65}))return;
+  r.fort++;message("Defensas reforzadas en "+r.name+".");render();saveGame();
+}
+function research(){
+  if(!spend({money:420,steel:130}))return;
+  game.tech++;message("Investigación completada: doctrina militar nivel "+game.tech+". Ataque +12% por nivel.");render();saveGame();
+}
+function attack(){
+  const src=region(sourceId),dst=region(targetId);if(!src||!dst||!isPlayer(src)||isPlayer(dst)||!src.neighbors.includes(dst.id))return;
+  const units=Number(el("troopRange").value);
+  if(units>src.troops||!spend({oil:30}))return;
+  toast("Las tropas avanzan hacia "+dst.name+"…");
+  const button=el("attackBtn");button.disabled=true;
+  setTimeout(()=>{
+    const attackPower=units*(1+game.tech*.12)*(1+src.factory*.025)*(0.91+Math.random()*.18);
+    const defensePower=dst.troops*(1+dst.fort*.2)*(0.92+Math.random()*.16);
+    src.troops-=units;
+    if(attackPower>defensePower){
+      const oldOwner=dst.owner;const country=dst.country;
+      dst.owner="player";dst.troops=Math.max(1200,Math.round(units-Math.min(units*.72,dst.troops*.36)));
+      dst.fort=Math.max(0,dst.fort-1);
+      const annexed=game.regions.filter(x=>x.country===country).every(x=>x.owner==="player");
+      message("Victoria en "+dst.name+". Provincia ocupada; el gobierno de "+country+" "+(annexed?"ha sido anexionado.":"pierde territorio."));
+      toast("¡Victoria! "+dst.name+" pasa a control español.");
+    }else{
+      dst.troops=Math.max(1000,Math.round(dst.troops-units*.25));
+      message("Ataque rechazado en "+dst.name+". Las fuerzas españolas se retiran.");
+      toast("Ataque rechazado. Reorganiza tus tropas.");
+    }
+    targetId=null;selectedId=src.id;render();saveGame();checkEnd();
+  },520);
+}
+function proposeTruce(){
+  const r=region(selectedId);if(!r||isPlayer(r)){toast("Selecciona una provincia rival para negociar.");return;}
+  if(game.truce[r.owner]>=game.turn){toast("Ya existe una tregua con "+ownerName(r.owner)+".");return;}
+  const chance=0.35+(game.tech*.025)+(game.regions.filter(isPlayer).length<5?.18:0);
+  if(Math.random()<chance){game.truce[r.owner]=game.turn+3;message(ownerName(r.owner)+" acepta una tregua de tres turnos.");toast("Tregua firmada con "+ownerName(r.owner)+".");}
+  else{message(ownerName(r.owner)+" rechaza la propuesta diplomática.");toast("Propuesta rechazada.");}
+  saveGame();render();
+}
+function endTurn(){
+  el("endTurn").disabled=true;
+  game.turn++;
+  const mine=game.regions.filter(isPlayer);
+  const income={money:0,oil:0,steel:0,food:0,manpower:0};
+  mine.forEach(r=>{income.money+=r.money+r.factory*8;income.oil+=Math.max(1,Math.round(r.money*.08));income.steel+=r.steel+r.factory*5;income.food+=r.food;income.manpower+=Math.round(r.pop*45);});
+  Object.keys(income).forEach(k=>game.resources[k]+=income[k]);
+  game.resources.food=Math.max(0,game.resources.food-mine.length*3);
+  const attacked=[];
+  if(game.turn>=2){
+    const enemies=game.regions.filter(r=>!isPlayer(r)&&r.owner!=="neutral"&&(game.truce[r.owner]||0)<game.turn);
+    for(const src of enemies){
+      const target=src.neighbors.map(id=>region(id)).filter(x=>x&&isPlayer(x)).sort((a,b)=>a.troops-b.troops)[0];
+      if(!target||src.troops<target.troops*1.22||Math.random()>.23)continue;
+      const power=src.troops*(.9+Math.random()*.2);
+      const defense=target.troops*(1+target.fort*.2)*(.9+Math.random()*.2);
+      if(power>defense){
+        target.owner=src.owner;target.troops=Math.max(1200,Math.round(src.troops*.28));src.troops=Math.round(src.troops*.55);
+        attacked.push(ownerName(src.owner)+" ocupa "+target.name);
+      }else{
+        target.troops=Math.max(1000,Math.round(target.troops-src.troops*.12));
+        src.troops=Math.max(1000,Math.round(src.troops*.72));
+        attacked.push("España resiste en "+target.name);
+      }
+    }
+  }
+  game.regions.filter(r=>!isPlayer(r)).forEach(r=>{if(r.troops<36000&&Math.random()<.48)r.troops+=1200;});
+  let note="Turno "+game.turn+": producción recibida. "+mine.length+" provincias bajo control español.";
+  if(attacked.length)note+=" "+attacked.join("; ")+".";
+  message(note);render();saveGame();checkEnd();
+  setTimeout(()=>{el("endTurn").disabled=false;toast(attacked.length?attacked[0]:"La IA ha completado sus movimientos.");},350);
+}
+function checkEnd(){
+  const own=game.regions.filter(isPlayer).length;
+  if(own===0){toast("España ha perdido todos sus territorios. Campaña terminada.");el("endTurn").disabled=true;}
+  else if(own===game.regions.length){toast("¡Dominio mundial alcanzado! Has unificado el planeta.");el("endTurn").disabled=true;}
+}
+init();
+</script>
+</body>
+</html>
