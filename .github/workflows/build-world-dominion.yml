@@ -77,4 +77,4 @@ jobs:
           files: dist/WORLD-DOMINION-v0.1.0.apk
           overwrite_files: true
           make_latest: true
-          token: \${{ secrets.GITHUB_TOKEN }}
+          token: ${{ secrets.GITHUB_TOKEN }}
