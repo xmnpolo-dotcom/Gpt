@@ -4,9 +4,6 @@ on:
   push:
     branches:
       - world-dominion
-  pull_request:
-    branches:
-      - main
   workflow_dispatch:
 
 permissions:
@@ -46,14 +43,14 @@ jobs:
         shell: bash
         run: |
           mkdir -p dist
-          cp world_dominion/app/build/outputs/apk/debug/app-debug.apk dist/WORLD-DOMINION-v0.1.0.apk
-          sha256sum dist/WORLD-DOMINION-v0.1.0.apk > dist/SHA256SUMS.txt
+          cp world_dominion/app/build/outputs/apk/debug/app-debug.apk dist/WORLD-DOMINION-v0.2.0.apk
+          sha256sum dist/WORLD-DOMINION-v0.2.0.apk > dist/SHA256SUMS.txt
           ls -lh dist/
 
       - name: Upload APK artifact
         uses: actions/upload-artifact@v4
         with:
-          name: WORLD-DOMINION-APK
+          name: WORLD-DOMINION-APK-v0.2.0
           path: dist/*
           if-no-files-found: error
           retention-days: 30
@@ -62,15 +59,15 @@ jobs:
         if: github.event_name == 'push'
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: world-dominion-v0.1.0
+          tag_name: world-dominion-v0.2.0
           target_commitish: world-dominion
-          name: WORLD DOMINION v0.1.0
+          name: WORLD DOMINION v0.2.0
           body: |
             Primera versión jugable offline de WORLD DOMINION.
             Mapa estratégico mundial, provincias, economía, construcción instantánea,
             reclutamiento, combate automático, treguas, guardado local e IA por turnos.
             Instalación Android: descarga el APK y permite la instalación desde esta fuente.
-          files: dist/WORLD-DOMINION-v0.1.0.apk
+          files: dist/WORLD-DOMINION-v0.2.0.apk
           overwrite_files: true
           make_latest: true
           token: ${{ secrets.GITHUB_TOKEN }}
