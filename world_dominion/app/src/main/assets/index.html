@@ -297,7 +297,7 @@ function spend(cost){for(const k in cost){if(game.resources[k]<cost[k]){toast("R
 function recruit(){
   const r=region(selectedId);if(!isPlayer(r))return;
   if(!spend({money:180,food:45,manpower:6000}))return;
-  r.troops+=4000;game.resources.manpower-=6000;message("Se han reclutado 4.000 soldados en "+r.name+".");render();saveGame();
+  r.troops+=4000;message("Se han reclutado 4.000 soldados en "+r.name+".");render();saveGame();
 }
 function buildFactory(){
   const r=region(selectedId);if(!isPlayer(r))return;
