@@ -1,0 +1,76 @@
+name: Build WORLD DOMINION APK
+
+on:
+  push:
+    branches:
+      - world-dominion
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: world-dominion-apk
+  cancel-in-progress: true
+
+jobs:
+  build:
+    name: Compile Android APK
+    runs-on: ubuntu-latest
+    timeout-minutes: 35
+    steps:
+      - name: Checkout source
+        uses: actions/checkout@v4
+        with:
+          ref: world-dominion
+
+      - name: Set up Java 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - name: Set up Android SDK
+        uses: android-actions/setup-android@v3
+        with:
+          packages: 'platform-tools platforms;android-35 build-tools;35.0.0'
+
+      - name: Set up Gradle
+        uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.7'
+
+      - name: Build debug APK
+        run: gradle -p world_dominion --no-daemon clean assembleDebug
+
+      - name: Prepare downloadable APK
+        shell: bash
+        run: |
+          mkdir -p dist
+          cp world_dominion/app/build/outputs/apk/debug/app-debug.apk dist/WORLD-DOMINION-v0.1.0.apk
+          sha256sum dist/WORLD-DOMINION-v0.1.0.apk > dist/SHA256SUMS.txt
+          ls -lh dist/
+
+      - name: Upload APK artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: WORLD-DOMINION-APK
+          path: dist/*
+          if-no-files-found: error
+          retention-days: 30
+
+      - name: Publish GitHub release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: world-dominion-v0.1.0
+          target_commitish: world-dominion
+          name: WORLD DOMINION v0.1.0
+          body: |
+            Primera versión jugable offline de WORLD DOMINION.
+            Mapa estratégico mundial, provincias, economía, construcción instantánea,
+            reclutamiento, combate automático, treguas, guardado local e IA por turnos.
+            Instalación Android: descarga el APK y permite la instalación desde esta fuente.
+          files: dist/WORLD-DOMINION-v0.1.0.apk
+          overwrite_files: true
+          make_latest: true
+          token: \${{ secrets.GITHUB_TOKEN }}
